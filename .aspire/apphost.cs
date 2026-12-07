@@ -2,6 +2,7 @@
 // The flag store on Azurite, behind Flags:Store (below). Needed unconditionally, as the Service Bus
 // package is for Events:Transport: both branches are live code.
 #:package Aspire.Hosting.Azure.Storage@13.5.1
+#:package Aspire.Hosting.JavaScript@13.5.1
 // <<addon-packages>> - scaffolding inserts add-on #:package directives above this line.
 #:property AspireUseCliBundle=true
 
@@ -120,6 +121,23 @@ if (flagStore.Equals("azurite", StringComparison.OrdinalIgnoreCase))
 
 // <<addon-resources>> - scaffolding inserts add-on resource declarations below this line.
 
+// React, on the Vite dev server.
+//   WithReference(api)  -> API_HTTP / API_HTTPS, read by vite.config.ts for the /api proxy.
+//   WithOtlpExporter    -> OTLP endpoint + api key for browser RUM. HttpProtobuf is required:
+//                          browsers cannot speak the gRPC protocol the .NET services use.
+var ui = builder.AddViteApp("ui", "../src/ui/react")
+    .WithNpm()
+    .WithReference(api)
+    .WaitFor(api)
+    .WithOtlpExporter(OtlpProtocol.HttpProtobuf)
+    .WithExternalHttpEndpoints();
+
 // <<addon-publish>> - scaffolding inserts add-on publish-time configuration below this line.
+
+// On publish the React UI becomes a static site behind YARP, which also reverse-proxies /api to
+// the API so the browser stays same-origin exactly as it does in dev.
+#pragma warning disable ASPIREJAVASCRIPT001
+ui.PublishAsStaticWebsite("/api", api);
+#pragma warning restore ASPIREJAVASCRIPT001
 
 builder.Build().Run();
