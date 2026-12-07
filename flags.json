@@ -1,0 +1,9 @@
+[
+  {
+    "key": "apps.low-stock-filter",
+    "description": "The app list's Low stock only toggle (GET /Apps?lowStockOnly=true). The scaffold's sample flag: delete it with its checks once you have a flag of your own.",
+    "default": false,
+    "owner": "scaffold",
+    "created": "2026-12-04"
+  }
+]
