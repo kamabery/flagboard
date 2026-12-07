@@ -1,7 +1,7 @@
 project_name = "flagboard"
 environment  = "dev"
 # eastus2 refuses Standard_B1ms Postgres (SkuNotAvailable) on some subscriptions; centralus does not.
-location = "centralus"
+location = "westus2"
 
 # Cheap and slow-to-wake. Set api_min_replicas = 1 to remove the cold start.
 api_min_replicas = 0
@@ -20,3 +20,5 @@ cors_allowed_origins = []
 # db_allowed_ip_ranges = [
 #   { name = "office", start = "203.0.113.4", end = "203.0.113.4" },
 # ]
+# App Service F1 (factory scaffold-hosting): F1 quota is zero in centralus, eastus and eastus2.
+hosting = "appservice-free"

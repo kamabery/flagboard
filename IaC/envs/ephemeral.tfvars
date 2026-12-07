@@ -1,7 +1,7 @@
 project_name = "flagboard"
 # eastus2 refused B_Standard_B1ms for the factory's subscription (SkuNotAvailable, J-019); centralus
 # also offers Static Web Apps. dev and staging use it too.
-location = "centralus"
+location = "westus2"
 
 # One factory job's preview. The workflow passes -var environment=j<NNN> (the job id), which names
 # the resource group and the HCP workspace after it; nothing here names an environment.
@@ -20,3 +20,5 @@ log_retention_days = 30
 tags = {
   ephemeral = "true"
 }
+# App Service F1 (factory scaffold-hosting): F1 quota is zero in centralus, eastus and eastus2.
+hosting = "appservice-free"
