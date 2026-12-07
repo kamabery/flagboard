@@ -6,6 +6,9 @@
   "addOns": [
     {
       "id": "ui-react"
+    },
+    {
+      "id": "auth"
     }
   ]
 }

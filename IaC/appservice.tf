@@ -57,6 +57,8 @@ resource "azurerm_linux_web_app" "api" {
     local.api_identity_settings,
     local.flags_settings,
     # <<addon-api-settings>> - scaffolding inserts add-on app settings maps below this line.
+
+    local.auth_app_settings,
     {
       ASPNETCORE_ENVIRONMENT                = "Production"
       Database__Provider                    = module.database.provider_name

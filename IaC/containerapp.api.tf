@@ -123,6 +123,35 @@ resource "azurerm_container_app" "api" {
 
       # <<addon-api-env>> - scaffolding inserts add-on environment variables below this line.
 
+      # Auth:* from auth.entra-external.tf - the API signs users in against Entra External ID.
+      env {
+        name  = "Auth__Authority"
+        value = local.auth_authority
+      }
+
+      env {
+        name  = "Auth__Audience"
+        value = local.auth_client_id
+      }
+
+      env {
+        name  = "Auth__ClientId"
+        value = local.auth_client_id
+      }
+
+      env {
+        name  = "Auth__Scope"
+        value = local.auth_scope
+      }
+
+      dynamic "env" {
+        for_each = var.auth_admin_email == null ? [] : [var.auth_admin_email]
+        content {
+          name  = "Auth__AdminEmail"
+          value = env.value
+        }
+      }
+
       dynamic "volume_mounts" {
         for_each = module.database.volume_mounts
 
