@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using Azure;
@@ -8,6 +9,9 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
+using OpenTelemetry.Logs;
+using OpenTelemetry.Trace;
 using NSubstitute;
 using OpenFeature;
 using flagboard.api.Controllers;
@@ -32,6 +36,10 @@ public sealed class FlagGridEndpointTests : IAsyncLifetime
     private readonly ApiFactory _factory = new();
     private readonly TableClient _table = Substitute.For<TableClient>();
     private readonly IFlagStoreTables _store = Substitute.For<IFlagStoreTables>();
+    private readonly CapturingLogProcessor _logs = new();
+    private readonly CapturingActivityProcessor _spans = new();
+
+    private const string ControllerCategory = "flagboard.api.Controllers.AppFlagsController";
 
     public Task InitializeAsync()
     {
@@ -51,6 +59,8 @@ public sealed class FlagGridEndpointTests : IAsyncLifetime
     private WebApplicationFactory<Program> Host(bool flagOn = true, bool signIn = false, IFlagStoreTables? store = null) =>
         _factory.WithWebHostBuilder(b =>
         {
+            // Debug, so the read's own log line is visible as well as a miss's.
+            b.UseSetting("Serilog:MinimumLevel:Default", "Debug");
             if (signIn)
             {
                 b.UseSetting("Auth:Authority", "https://login.example.test/realms/app");
@@ -59,6 +69,8 @@ public sealed class FlagGridEndpointTests : IAsyncLifetime
 
             b.ConfigureTestServices(services =>
             {
+                services.ConfigureOpenTelemetryLoggerProvider(logging => logging.AddProcessor(_logs));
+                services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(_spans));
                 services.RemoveAll<IFlagStoreTables>();
                 services.AddSingleton(store ?? _store);
                 if (flagOn)
@@ -274,5 +286,93 @@ public sealed class FlagGridEndpointTests : IAsyncLifetime
 
         response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
         response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+    }
+
+    [Fact]
+    public async Task With_no_flag_store_connected_the_miss_is_logged_under_the_app()
+    {
+        var none = Substitute.For<IFlagStoreTables>();
+        none.Table(Arg.Any<string>()).Returns((TableClient?)null);
+
+        await Host(store: none).CreateClient().GetAsync(Url);
+
+        var record = RecordWith("Flag grid has no flag store to read");
+        record.Attributes["entity.type"].ShouldBe(EntityType);
+        record.Attributes["entity.id"].ShouldBe(App);
+    }
+
+    [Fact]
+    public async Task A_storage_failure_other_than_no_table_is_a_503_problem_not_a_500()
+    {
+        _table.QueryAsync<TableEntity>(Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<IEnumerable<string>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => throw new RequestFailedException(403, "This request is not authorized.", "AuthorizationPermissionMismatch", null));
+
+        var response = await Host().CreateClient().GetAsync(Url);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        response.Content.Headers.ContentType!.MediaType.ShouldBe("application/problem+json");
+        var record = RecordWith("Flag grid could not read the table of {App}: {Status}");
+        record.Level.ShouldBe(LogLevel.Warning);
+        record.Attributes["entity.id"].ShouldBe(App);
+    }
+
+    // SRE round 1: the grid's logs and its request span carry entity.type / entity.id, so a miss can be tied to an app.
+
+    [Fact]
+    public async Task An_app_with_no_table_logs_its_not_found_under_the_app_and_tags_the_request_span()
+    {
+        _table.QueryAsync<TableEntity>(Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<IEnumerable<string>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => throw new RequestFailedException(404, "The table specified does not exist.", "TableNotFound", null));
+
+        await Host().CreateClient().GetAsync(Url);
+
+        var record = RecordWith("Flag grid found no table for {App}");
+        record.ShouldSatisfyAllConditions(
+            () => record.Attributes["entity.type"].ShouldBe(EntityType),
+            () => record.Attributes["entity.id"].ShouldBe(App));
+        var span = await RequestSpanAsync(record.TraceId);
+        span.GetTagItem("entity.type").ShouldBe(EntityType);
+        span.GetTagItem("entity.id").ShouldBe(App);
+    }
+
+    [Fact]
+    public async Task The_read_logs_under_the_app()
+    {
+        Answer(_table, () => Pageable(Row("preview", "a", true)));
+
+        await GridAsync();
+
+        var record = RecordWith("Read the flag grid of {App}: {Flags} flags in {Environments} environments");
+        record.Level.ShouldBe(LogLevel.Debug);
+        record.Attributes["entity.type"].ShouldBe(EntityType);
+        record.Attributes["entity.id"].ShouldBe(App);
+    }
+
+    [Fact]
+    public async Task A_refused_name_is_logged_under_the_name_it_was_given()
+    {
+        await Host().CreateClient().GetAsync("/Apps/1shop/flags");
+
+        var record = RecordWith("Flag grid refused an app name that is not a table name");
+        record.Attributes["entity.type"].ShouldBe(EntityType);
+        record.Attributes["entity.id"].ShouldBe("1shop");
+    }
+
+    private const string EntityType = "AppFlags";
+
+    private CapturedLog RecordWith(string format) =>
+        _logs.Records.Where(r => r.Category == ControllerCategory && Equals(r.Attributes.GetValueOrDefault("{OriginalFormat}"), format))
+            .ShouldHaveSingleItem();
+
+    private async Task<Activity> RequestSpanAsync(string traceId)
+    {
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            var span = _spans.Activities.FirstOrDefault(a => a.Kind == ActivityKind.Server && a.TraceId.ToHexString() == traceId);
+            if (span is not null) return span;
+            await Task.Delay(20);
+        }
+
+        throw new ShouldAssertException($"No server span reached the tracer for trace {traceId}.");
     }
 }

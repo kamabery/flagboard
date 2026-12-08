@@ -32,6 +32,9 @@ public sealed partial class AppFlagsController(
 
     private const string DescriptionColumn = "Description";
 
+    /// <summary>The <c>entity.type</c> of the grid's logs; <c>entity.id</c> is the app name, the only key a table has.</summary>
+    private const string EntityType = "AppFlags";
+
     /// <param name="App">The app, which is also its table's name.</param>
     /// <param name="Environments">The table's distinct PartitionKeys: preview, dev, staging, prod (those present), then
     /// any others A-Z.</param>
@@ -57,6 +60,11 @@ public sealed partial class AppFlagsController(
     [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable, "application/problem+json")]
     public async Task<ActionResult<AppFlagGrid>> Get(string name, CancellationToken cancellationToken)
     {
+        // Every log line of the grid, and the request span, name the app it was asked for, so a miss can be tied to
+        // it. The route value is {name}, not {id}, so EntityScopeFilter does not open this scope; it is opened here,
+        // before the name is checked, so a refusal carries the name it refused. The name is only a log dimension.
+        using var scope = logger.ForEntity(EntityType, name);
+
         // Dark until a human turns it on: off, the endpoint does not exist.
         if (!await flags.GetBooleanValueAsync("flag-grid", false, FlagContext.For(User), cancellationToken: cancellationToken))
             return NotFound();
@@ -85,6 +93,13 @@ public sealed partial class AppFlagsController(
         {
             logger.AppTableNotFound(name);
             return Problem(detail: $"The flag store has no table named {name}.", statusCode: StatusCodes.Status404NotFound);
+        }
+        catch (RequestFailedException e)
+        {
+            // Unreachable, throttled or refused (a missing Reader grant is a 403): the store is unavailable to this read,
+            // which is a 503 with no stack trace, not a 500.
+            logger.AppTableUnreadable(name, e.Status);
+            return Problem(detail: "The flag store could not be read.", statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
         var grid = Build(name, rows);
@@ -130,6 +145,9 @@ internal static partial class AppFlagsLog
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Flag grid found no table for {App}")]
     public static partial void AppTableNotFound(this ILogger logger, string app);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Flag grid could not read the table of {App}: {Status}")]
+    public static partial void AppTableUnreadable(this ILogger logger, string app, int status);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Read the flag grid of {App}: {Flags} flags in {Environments} environments")]
     public static partial void FlagGridRead(this ILogger logger, string app, int flags, int environments);
