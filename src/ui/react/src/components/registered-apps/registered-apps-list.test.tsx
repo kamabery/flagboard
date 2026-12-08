@@ -144,7 +144,10 @@ describe('the apps list behind apps-list', () => {
     const load = vi.fn(async () => [alpha])
     await renderList(load)
 
-    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy()
+    expect(await screen.findByRole('button', { name: 'Sign in to view apps' })).toBeTruthy()
+    // The header's own "Sign in" stays the only button with that exact name on the page (the deploy's telemetry step
+    // clicks it with getByRole('button', { name: /^sign in$/i })).
+    expect(screen.queryByRole('button', { name: /^sign in$/i })).toBeNull()
     expect(screen.getByText('Sign in to see the apps')).toBeTruthy()
     expect(screen.queryAllByTestId('registered-app')).toEqual([])
     expect(load).not.toHaveBeenCalled()
@@ -155,6 +158,6 @@ describe('the apps list behind apps-list', () => {
     await renderList(async () => [alpha])
 
     expect((await screen.findAllByTestId('registered-app')).length).toBe(1)
-    expect(screen.queryByRole('button', { name: 'Sign in' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Sign in to view apps' })).toBeNull()
   })
 })

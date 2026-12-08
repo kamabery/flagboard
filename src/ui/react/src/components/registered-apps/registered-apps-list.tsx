@@ -58,7 +58,8 @@ export function RegisteredAppsList({ load = fetchRegisteredApps, now = () => new
           <p className="text-sm text-content-muted">
             The apps registered in the flag store are shown to signed-in users only.
           </p>
-          <Button onClick={() => void signIn()}>Sign in</Button>
+          {/* Not plain "Sign in": the header's button keeps that name to itself, one match per page. */}
+          <Button onClick={() => void signIn()}>Sign in to view apps</Button>
         </Card>
       ) : apps.isError ? (
         <Alert intent="danger" title={unreadableMessage} />
