@@ -1,6 +1,7 @@
-# One storage account holds every app's flags (docs/FLAGS.md): a table per app, rows keyed by environment. Apps read
-# their own table with their own identity (each app's flags.tf grants Storage Table Data Reader on its table); writers
-# get Storage Table Data Contributor here. Nobody holds a key.
+# One storage account holds every app's flags (docs/FLAGS.md): a table per app, rows keyed by environment, and an
+# <app>audit table beside each. Apps read their own table with their own identity (each app's flags.tf grants Storage
+# Table Data Reader; flagboard's is on the whole account); writers get Storage Table Data Contributor here. Nobody
+# holds a key.
 
 resource "azurerm_resource_group" "flags" {
   name     = "rg-flagboard-flagstore"
@@ -31,6 +32,16 @@ resource "azapi_resource" "table" {
 
   type      = "Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01"
   name      = each.value
+  parent_id = "${azurerm_storage_account.flags.id}/tableServices/default"
+}
+
+# Each app's audit trail, beside its own table: "<app>audit", keyed by the app. The apps list reads an app's last
+# change from it. variables.tf keeps "<app>audit" a valid table name and no app's own table an audit table's name.
+resource "azapi_resource" "audit_table" {
+  for_each = toset(var.apps)
+
+  type      = "Microsoft.Storage/storageAccounts/tableServices/tables@2023-05-01"
+  name      = "${each.value}audit"
   parent_id = "${azurerm_storage_account.flags.id}/tableServices/default"
 }
 

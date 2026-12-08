@@ -1,6 +1,6 @@
 # Feature flags (docs/FLAGS.md). The flag store is one Azure Table that every environment shares, its rows keyed by
 # environment; it is made and filled outside this configuration (`flags register`, the factory's deploy, the flagboard),
-# so this file only lets the API read it. With no var.flags_table there is no store: the API serves flags.json's
+# so this file only lets the API read it (flagboard reads every app's table in the account, not only its own). With no var.flags_table there is no store: the API serves flags.json's
 # defaults and nothing here is created.
 
 locals {
@@ -18,10 +18,11 @@ locals {
   } : {}
 }
 
-# Read only, and only that one table: the API never writes a flag.
+# Read only, on the whole flag store account: flagboard lists the registered apps by listing the account's tables and
+# reads each app's table and its <app>audit table (IaC/flagstore). Reader, never Contributor: this grant writes nothing.
 resource "azurerm_role_assignment" "flags_reader" {
   count                = local.flags_store ? 1 : 0
-  scope                = "${var.flags_table.storage_account_id}/tableServices/default/tables/${var.flags_table.name}"
+  scope                = var.flags_table.storage_account_id
   role_definition_name = "Storage Table Data Reader"
   principal_id         = azurerm_user_assigned_identity.app.principal_id
 }
