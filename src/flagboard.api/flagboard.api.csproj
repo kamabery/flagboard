@@ -1,0 +1,54 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <!-- AssemblyName and RootNamespace are pinned rather than defaulted from the file name.
+       Scaffolding renames files using the new project name verbatim, but rewrites file *contents*
+       using the casing of the token it matched - and the prefix here is lowercase. Without these
+       two properties the assembly would take the file name's casing while every string naming it
+       took the lowercase form, which is exactly the mismatch that breaks EF's MigrationsAssembly
+       lookup and InternalsVisibleTo. The PascalCase-named projects need no such pin. -->
+  <PropertyGroup>
+    <AssemblyName>flagboard.api</AssemblyName>
+    <RootNamespace>flagboard.api</RootNamespace>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" />
+    <PackageReference Include="Microsoft.AspNetCore.OpenApi" />
+    <PackageReference Include="Swashbuckle.AspNetCore.SwaggerUI" />
+    <!-- Every provider is referenced, not one: PersistenceConfigurator picks between them at
+         run time from Database:Provider, so all of them have to compile and all of them have
+         to run. The dbProvider scaffolding parameter collapses this to whichever one was
+         asked for. SQLite needs no Aspire integration - there is no service to discover -
+         so it takes the plain EF provider instead. -->
+    <!-- Design-time only. `dotnet ef migrations add` runs against this project as the startup
+         project (the migrations themselves live in the flagboard.api.migrations.* projects),
+         and the tooling needs this reference to build the model. PrivateAssets keeps it out of
+         the build output and off anything that references this project. -->
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\flagboard.data\flagboard.data.csproj" />
+    <!-- Referenced so every migrations assembly lands in this project's output: EF resolves
+         MigrationsAssembly by name at run time with Assembly.Load, which finds them only if
+         they are there. None of them is referenced in code. -->
+    <ProjectReference Include="..\flagboard.servicedefaults\flagboard.servicedefaults.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The scaffold's flags.json, at the repo root, beside the built API: AddFeatureFlags and `flags register` read it
+         from there. The Dockerfile copies it into the build context for the same reason. -->
+    <None Include="..\..\flags.json" Link="flags.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Top-level statements make the generated Program class internal, so
+         WebApplicationFactory<Program> in the test project cannot see it without this. -->
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
+      <_Parameter1>flagboard.api.tests</_Parameter1>
+    </AssemblyAttribute>
+  </ItemGroup>
+
+</Project>

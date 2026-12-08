@@ -1,0 +1,6 @@
+@flagboard.api_HostAddress = http://localhost:5058
+
+GET {{flagboard.api_HostAddress}}/apps/
+Accept: application/json
+
+###

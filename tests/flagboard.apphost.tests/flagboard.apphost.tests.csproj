@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Proves the scaffold's telemetry against the real AppHost, through the aspire CLI: start it,
+       make a read, and read the traces and logs back from Aspire's own dashboard. It references no
+       project - the AppHost builds what it runs - and it needs the aspire CLI on PATH, plus Docker
+       for a Postgres or SQL Server scaffold. That is why it is its own project: the API suite stays
+       Docker-free. AssemblyName and RootNamespace are pinned for the same reason as the API suite's. -->
+  <PropertyGroup>
+    <AssemblyName>flagboard.apphost.tests</AssemblyName>
+    <RootNamespace>flagboard.apphost.tests</RootNamespace>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="xunit" />
+    <PackageReference Include="xunit.runner.visualstudio">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="Shouldly" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,14 @@
+{
+  "name": "flagboard",
+  "resource": "App",
+  "dbProvider": "none",
+  "packVersion": "1.0.0",
+  "addOns": [
+    {
+      "id": "ui-react"
+    },
+    {
+      "id": "auth"
+    }
+  ]
+}
