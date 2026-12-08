@@ -103,6 +103,8 @@ run "a_preview_reads_the_preview_rows_of_the_flag_table" {
     target          = azurerm_user_assigned_identity.app
     override_during = plan
     values = {
+      id           = "/subscriptions/s/resourceGroups/rg-shelf-j012/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-shelf-j012"
+      client_id    = "22222222-2222-2222-2222-222222222222"
       principal_id = "33333333-3333-3333-3333-333333333333"
     }
   }
