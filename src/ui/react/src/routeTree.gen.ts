@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppsRouteImport } from './routes/apps'
 import { Route as StyleguideRouteImport } from './routes/styleguide'
+import { Route as AppsNameRouteImport } from './routes/apps_.$name'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -28,35 +29,44 @@ const StyleguideRoute = StyleguideRouteImport.update({
   path: '/styleguide',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppsNameRoute = AppsNameRouteImport.update({
+  id: '/apps_/$name',
+  path: '/apps/$name',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/apps': typeof AppsRoute
   '/styleguide': typeof StyleguideRoute
+  '/apps/$name': typeof AppsNameRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/apps': typeof AppsRoute
   '/styleguide': typeof StyleguideRoute
+  '/apps/$name': typeof AppsNameRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/apps': typeof AppsRoute
   '/styleguide': typeof StyleguideRoute
+  '/apps_/$name': typeof AppsNameRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/apps' | '/styleguide'
+  fullPaths: '/' | '/apps' | '/styleguide' | '/apps/$name'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/apps' | '/styleguide'
-  id: '__root__' | '/' | '/apps' | '/styleguide'
+  to: '/' | '/apps' | '/styleguide' | '/apps/$name'
+  id: '__root__' | '/' | '/apps' | '/styleguide' | '/apps_/$name'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppsRoute: typeof AppsRoute
   StyleguideRoute: typeof StyleguideRoute
+  AppsNameRoute: typeof AppsNameRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -82,6 +92,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof StyleguideRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/apps_/$name': {
+      id: '/apps_/$name'
+      path: '/apps/$name'
+      fullPath: '/apps/$name'
+      preLoaderRoute: typeof AppsNameRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -89,6 +106,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppsRoute: AppsRoute,
   StyleguideRoute: StyleguideRoute,
+  AppsNameRoute: AppsNameRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
