@@ -27,3 +27,9 @@ hosting = "appservice-free"
 entra_external_tenant_id    = "b9423072-52e3-464e-bacf-fc71b75defbc"
 entra_external_subdomain    = "kamfactorypv"
 entra_external_user_flow_id = "173cb019-685c-44dd-b747-771d254e0647"
+
+# The shared flag store (IaC/flagstore: terraform output flags_table). Previews read the preview rows.
+flags_table = {
+  storage_account_id = "/subscriptions/168ea8ac-e788-469b-926d-7a09731ab37c/resourceGroups/rg-flagboard-flagstore/providers/Microsoft.Storage/storageAccounts/stflags0a5sdp"
+  name               = "flagboard"
+}
