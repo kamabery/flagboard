@@ -67,8 +67,9 @@ public sealed class FlagsEndpointTests : IAsyncLifetime
         var off = await _factory.CreateClient().GetFromJsonAsync<Dictionary<string, bool>>("/flags");
         var on = await With(SampleOn()).CreateClient().GetFromJsonAsync<Dictionary<string, bool>>("/flags");
 
-        off.ShouldBe(new Dictionary<string, bool> { [Sample] = false });
-        on.ShouldBe(new Dictionary<string, bool> { [Sample] = true });
+        // Every key of flags.json: the sample and, since J-051, apps-list (off in both, its default).
+        off.ShouldBe(new Dictionary<string, bool> { [Sample] = false, ["apps-list"] = false });
+        on.ShouldBe(new Dictionary<string, bool> { [Sample] = true, ["apps-list"] = false });
     }
 
     [Fact]

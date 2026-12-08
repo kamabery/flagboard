@@ -5,5 +5,12 @@
     "default": false,
     "owner": "scaffold",
     "created": "2026-12-04"
+  },
+  {
+    "key": "apps-list",
+    "description": "The apps list (J-051): GET /registered-apps and /apps listing every app registered in the flag store, /apps/<name>, and / redirecting to /apps.",
+    "default": false,
+    "owner": "Kurt",
+    "created": "2026-12-08"
   }
 ]

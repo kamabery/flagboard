@@ -34,6 +34,22 @@ public static class FlagStore
     }
 
     /// <summary>
+    /// The flag store's whole account (J-051, the apps list: every table in it is an app), or null when there is no
+    /// store. The same settings as <see cref="Table"/>: <c>Flags:TableEndpoint</c> is the account's table endpoint, so
+    /// no table name is needed; else <c>ConnectionStrings:flags</c>. Never the sample's <c>appdb</c> account.
+    /// </summary>
+    public static TableServiceClient? Account(IConfiguration configuration)
+    {
+        if (configuration["Flags:TableEndpoint"] is { Length: > 0 } endpoint)
+            return new TableServiceClient(new Uri(endpoint), new DefaultAzureCredential());
+
+        if (configuration.GetConnectionString(ConnectionName) is not { Length: > 0 } connection) return null;
+        return connection.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            ? new TableServiceClient(new Uri(connection), new DefaultAzureCredential())
+            : new TableServiceClient(connection);
+    }
+
+    /// <summary>
     /// The store is the AppHost's emulator: a connection string with a key, not an endpoint. Only there does register
     /// create the table; in Azure, flagboard's Terraform owns it.
     /// </summary>

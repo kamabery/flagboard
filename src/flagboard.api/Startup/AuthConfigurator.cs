@@ -55,6 +55,7 @@ public static partial class AuthConfigurator
         {
             options.Conventions.Add(new WritesRequireSignIn());
             options.Conventions.Add(new RolesRequired());
+            options.Conventions.Add(new SignInRequired());
         });
 
         return builder;
@@ -98,6 +99,21 @@ public static partial class AuthConfigurator
             var roles = action.Attributes.OfType<RequireRoleAttribute>().Concat(action.Controller.Attributes.OfType<RequireRoleAttribute>());
             foreach (var role in roles.Select(r => r.Role).Distinct(StringComparer.Ordinal))
                 action.Filters.Add(new AuthorizeFilter(new AuthorizationPolicyBuilder().RequireRole(role).Build()));
+        }
+    }
+
+    /// <summary>
+    /// <see cref="RequireSignInAttribute"/> as a filter, added only with sign-in on, like <see cref="RolesRequired"/>.
+    /// Only the actions that opt in: every other read stays anonymous.
+    /// </summary>
+    private sealed class SignInRequired : IActionModelConvention
+    {
+        private static readonly AuthorizationPolicy SignedIn = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
+
+        public void Apply(ActionModel action)
+        {
+            if (action.Attributes.OfType<RequireSignInAttribute>().Any() || action.Controller.Attributes.OfType<RequireSignInAttribute>().Any())
+                action.Filters.Add(new AuthorizeFilter(SignedIn));
         }
     }
 

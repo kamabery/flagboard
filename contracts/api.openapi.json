@@ -1,6 +1,34 @@
 {
   "components": {
     "schemas": {
+      "App": {
+        "properties": {
+          "id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "isLowStock": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "updatedOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "quantity",
+          "updatedOn"
+        ],
+        "type": "object"
+      },
       "AuthConfig": {
         "properties": {
           "authority": {
@@ -79,6 +107,27 @@
         ],
         "type": "object"
       },
+      "EnvironmentFlags": {
+        "properties": {
+          "enabled": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "environment",
+          "enabled",
+          "total"
+        ],
+        "type": "object"
+      },
       "FailNextRequest": {
         "properties": {
           "count": {
@@ -105,6 +154,22 @@
         "required": [
           "latencyMilliseconds",
           "failuresRemaining"
+        ],
+        "type": "object"
+      },
+      "LastChange": {
+        "properties": {
+          "when": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "who": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "who",
+          "when"
         ],
         "type": "object"
       },
@@ -153,31 +218,37 @@
         },
         "type": "object"
       },
-      "App": {
+      "RegisteredApp": {
         "properties": {
-          "id": {
+          "environments": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentFlags"
+            },
+            "type": "array"
+          },
+          "flagCount": {
             "format": "int32",
             "type": "integer"
           },
-          "isLowStock": {
-            "type": "boolean"
+          "lastChange": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastChange"
+              }
+            ]
           },
           "name": {
-            "type": "string"
-          },
-          "quantity": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "updatedOn": {
-            "format": "date",
             "type": "string"
           }
         },
         "required": [
           "name",
-          "quantity",
-          "updatedOn"
+          "flagCount",
+          "environments",
+          "lastChange"
         ],
         "type": "object"
       }
@@ -189,46 +260,6 @@
   },
   "openapi": "3.1.1",
   "paths": {
-    "/Flags": {
-      "get": {
-        "operationId": "GetFlags",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Every feature flag, evaluated for the caller",
-        "tags": [
-          "Flags"
-        ]
-      }
-    },
     "/Apps": {
       "get": {
         "operationId": "GetApps",
@@ -333,6 +364,46 @@
         "summary": "Get one app by its id",
         "tags": [
           "Apps"
+        ]
+      }
+    },
+    "/Flags": {
+      "get": {
+        "operationId": "GetFlags",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every feature flag, evaluated for the caller",
+        "tags": [
+          "Flags"
         ]
       }
     },
@@ -661,9 +732,72 @@
           "Auth"
         ]
       }
+    },
+    "/registered-apps": {
+      "get": {
+        "operationId": "GetRegisteredApps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisteredApp"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisteredApp"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisteredApp"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Every app registered in the flag store, with its flag counts and last change",
+        "tags": [
+          "RegisteredApps"
+        ]
+      }
     }
   },
   "tags": [
+    {
+      "name": "Apps"
+    },
     {
       "name": "Auth"
     },
@@ -677,7 +811,7 @@
       "name": "Harness"
     },
     {
-      "name": "Apps"
+      "name": "RegisteredApps"
     }
   ]
 }
