@@ -499,6 +499,8 @@ crash.*.log
 # Generated database passwords end up in state, and a plan file holds them too.
 terraform.tfvars
 *.auto.tfvars
+# The flag store root's inputs: object ids, not secrets, and HCP runs load *.auto.tfvars (IaC/flagstore/README.md).
+!IaC/flagstore/flagstore.auto.tfvars
 override.tf
 override.tf.json
 *_override.tf
