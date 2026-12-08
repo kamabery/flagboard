@@ -98,6 +98,15 @@ run "no_flag_store_by_default" {
 run "a_preview_reads_the_preview_rows_of_the_flag_table" {
   command = plan
 
+  # The API identity's principal id, pinned so the grant's principal can be checked at plan.
+  override_resource {
+    target          = azurerm_user_assigned_identity.app
+    override_during = plan
+    values = {
+      principal_id = "33333333-3333-3333-3333-333333333333"
+    }
+  }
+
   variables {
     flags_table = {
       storage_account_id = "/subscriptions/s/resourceGroups/rg-shelf-flags/providers/Microsoft.Storage/storageAccounts/stshelfflags"
@@ -118,7 +127,7 @@ run "a_preview_reads_the_preview_rows_of_the_flag_table" {
     error_message = "Scoped to the flag store account itself, so the API can list the tables and read every app's table and audit table."
   }
   assert {
-    condition     = azurerm_role_assignment.flags_reader[0].principal_id == azurerm_user_assigned_identity.app.principal_id
+    condition     = azurerm_role_assignment.flags_reader[0].principal_id == "33333333-3333-3333-3333-333333333333"
     error_message = "The grant is the API identity's, and nobody else's."
   }
   assert {
