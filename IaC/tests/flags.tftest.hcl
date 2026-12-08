@@ -85,6 +85,11 @@ variables {
 run "no_flag_store_by_default" {
   command = plan
 
+  # Explicit, so a var-file that names the store (envs/ephemeral.tfvars) does not set it here.
+  variables {
+    flags_table = null
+  }
+
   assert {
     condition     = length(azurerm_role_assignment.flags_reader) == 0
     error_message = "With no flags_table there is nothing to read, so no role assignment."
