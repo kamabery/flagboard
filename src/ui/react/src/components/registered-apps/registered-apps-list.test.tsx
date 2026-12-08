@@ -15,7 +15,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RegisteredApp } from '@/lib/api'
 import { authStore } from '@/lib/auth'
 import { AppsByFlag } from './home-redirect'
-import { RegisteredAppsList, formatExact, noAppsMessage } from './registered-apps-list'
+import { RegisteredAppsList, noAppsMessage } from './registered-apps-list'
+import { formatExact } from './time-format'
 
 const now = new Date('2026-12-08T12:00:00Z')
 

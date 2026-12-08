@@ -9,6 +9,7 @@ import { Table, Tbody, Td, Th, Thead, Tr } from '@/components/ui/table'
 import { registeredAppsQueryKey } from '@/db/collections'
 import { fetchRegisteredApps, type RegisteredApp } from '@/lib/api'
 import { signIn, useAuth } from '@/lib/auth'
+import { formatExact, formatRelative } from './time-format'
 
 /** What the list says with no app registered: where an app is registered, since it cannot be done here. */
 export const noAppsMessage =
@@ -16,33 +17,6 @@ export const noAppsMessage =
 
 /** The API's 503 (it cannot read the store) and any other failure read the same: the detail is in the API's log. */
 export const unreadableMessage = 'Could not read the flag store'
-
-const relative = new Intl.RelativeTimeFormat('en', { numeric: 'always' })
-
-const exact = new Intl.DateTimeFormat('en', { dateStyle: 'medium', timeStyle: 'long' })
-
-const units: Array<[Intl.RelativeTimeFormatUnit, number]> = [
-  ['year', 365 * 24 * 60 * 60],
-  ['month', 30 * 24 * 60 * 60],
-  ['week', 7 * 24 * 60 * 60],
-  ['day', 24 * 60 * 60],
-  ['hour', 60 * 60],
-  ['minute', 60],
-]
-
-/** "3 days ago", in the largest whole unit; under a minute is "just now". */
-export function formatRelative(when: Date, now: Date): string {
-  const seconds = (when.getTime() - now.getTime()) / 1000
-  for (const [unit, size] of units) {
-    if (Math.abs(seconds) >= size) return relative.format(Math.trunc(seconds / size), unit)
-  }
-  return 'just now'
-}
-
-/** The exact time, in the viewer's time zone, for the relative time's title. */
-export function formatExact(when: Date): string {
-  return exact.format(when)
-}
 
 function flagCount(count: number): string {
   return count === 1 ? '1 flag' : `${count} flags`
