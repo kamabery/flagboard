@@ -57,7 +57,8 @@ locals {
 
   registry_login_server = one(azurerm_container_registry.main[*].login_server)
 
-  api_image = local.use_placeholder ? local.placeholder_image : "${local.registry_login_server}/${local.base_name}-api:${var.image_tag}"
+  # No registry (appservice-free) means no image: the interpolation would fail on null.
+  api_image = (local.use_placeholder || local.registry_login_server == null) ? local.placeholder_image : "${local.registry_login_server}/${local.base_name}-api:${var.image_tag}"
   api_port  = local.use_placeholder ? 80 : 8080
 
   # /alive: the self check only, mapped in every environment by MapDefaultEndpoints(). NOT /health,
@@ -67,7 +68,7 @@ locals {
 
   # Declared here rather than in containerapp.events.tf so that the events add-on file is nothing
   # but resources. Unused - and harmless - in a scaffold with no events slice.
-  events_image = local.use_placeholder ? local.placeholder_image : "${local.registry_login_server}/${local.base_name}-events:${var.image_tag}"
+  events_image = (local.use_placeholder || local.registry_login_server == null) ? local.placeholder_image : "${local.registry_login_server}/${local.base_name}-events:${var.image_tag}"
 
   tags = merge({
     project     = var.project_name

@@ -4,8 +4,9 @@
 #   terraform test -var-file=envs/ephemeral.tfvars
 #
 # Feature flags (docs/FLAGS.md): with no flags_table the API serves flags.json's defaults and Terraform adds nothing;
-# with one, the app identity may read that table and nothing else, and the API is told where it is and which
-# environment's rows are its own (every j<NNN> preview reads "preview").
+# with one, the app identity may read the flag store account (every app's table and audit table, and the list of
+# tables), never write it, and the API is told where its own table is and which environment's rows are its own
+# (every j<NNN> preview reads "preview").
 
 mock_provider "azurerm" {
   mock_data "azurerm_client_config" {
@@ -97,6 +98,17 @@ run "no_flag_store_by_default" {
 run "a_preview_reads_the_preview_rows_of_the_flag_table" {
   command = plan
 
+  # The API identity's principal id, pinned so the grant's principal can be checked at plan.
+  override_resource {
+    target          = azurerm_user_assigned_identity.app
+    override_during = plan
+    values = {
+      id           = "/subscriptions/s/resourceGroups/rg-shelf-j012/providers/Microsoft.ManagedIdentity/userAssignedIdentities/id-shelf-j012"
+      client_id    = "22222222-2222-2222-2222-222222222222"
+      principal_id = "33333333-3333-3333-3333-333333333333"
+    }
+  }
+
   variables {
     flags_table = {
       storage_account_id = "/subscriptions/s/resourceGroups/rg-shelf-flags/providers/Microsoft.Storage/storageAccounts/stshelfflags"
@@ -110,11 +122,15 @@ run "a_preview_reads_the_preview_rows_of_the_flag_table" {
   }
   assert {
     condition     = azurerm_role_assignment.flags_reader[0].role_definition_name == "Storage Table Data Reader"
-    error_message = "Read only: the API never writes flags; flags register and the flagboard do."
+    error_message = "Read only, nothing broader than Reader: the API never writes flags here; Contributor is the Toggle feature's."
   }
   assert {
-    condition     = azurerm_role_assignment.flags_reader[0].scope == "/subscriptions/s/resourceGroups/rg-shelf-flags/providers/Microsoft.Storage/storageAccounts/stshelfflags/tableServices/default/tables/flags"
-    error_message = "Scoped to the one table, not the storage account."
+    condition     = azurerm_role_assignment.flags_reader[0].scope == "/subscriptions/s/resourceGroups/rg-shelf-flags/providers/Microsoft.Storage/storageAccounts/stshelfflags"
+    error_message = "Scoped to the flag store account itself, so the API can list the tables and read every app's table and audit table."
+  }
+  assert {
+    condition     = azurerm_role_assignment.flags_reader[0].principal_id == "33333333-3333-3333-3333-333333333333"
+    error_message = "The grant is the API identity's, and nobody else's."
   }
   assert {
     condition = { for e in azurerm_container_app.api[0].template[0].container[0].env : e.name => e.value if startswith(e.name, "Flags__") } == {

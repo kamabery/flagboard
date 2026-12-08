@@ -1,11 +1,23 @@
 variable "apps" {
-  description = "The apps whose flags live here: one table each, named after the app (letters and digits, 3 to 63, starting with a letter: an Azure table name)."
+  description = "The apps whose flags live here: two tables each, one named after the app and one <app>audit (so an app is letters and digits, 3 to 58, starting with a letter, and does not end in audit)."
   type        = list(string)
   default     = ["flagboard"]
 
   validation {
     condition     = alltrue([for a in var.apps : can(regex("^[A-Za-z][A-Za-z0-9]{2,62}$", a))])
     error_message = "Each app must be a valid table name: letters and digits only, 3 to 63, starting with a letter."
+  }
+
+  # Azure table names stop at 63 characters, and each app also gets "<app>audit".
+  validation {
+    condition     = alltrue([for a in var.apps : length(a) <= 58])
+    error_message = "Each app may be at most 58 characters, so that its <app>audit table (5 more) is still a valid table name."
+  }
+
+  # Table names are case-insensitive, so "TodoAUDIT" would collide with the audit table of an app named "todo".
+  validation {
+    condition     = alltrue([for a in var.apps : !endswith(lower(a), "audit")])
+    error_message = "An app name may not end in audit (in any case): that name belongs to an app's <app>audit table."
   }
 }
 
