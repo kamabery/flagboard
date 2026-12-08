@@ -33,9 +33,7 @@ creates the project at flagboard's first preview deploy, so apply after that.
 cd IaC/flagstore
 terraform test
 $env:TF_CLOUD_ORGANIZATION = "<HCP_ORG>"
-$env:TF_CLOUD_PROJECT      = "flagboard"
-$env:TF_WORKSPACE          = "flagboard-flagstore"
-terraform init
+terraform init   # backend.tf names the workspace; the first init creates it
 terraform apply
 terraform output flags_table
 ```
