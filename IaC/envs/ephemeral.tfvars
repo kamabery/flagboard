@@ -22,3 +22,7 @@ tags = {
 }
 # App Service F1 (factory scaffold-hosting): F1 quota is zero in centralus, eastus and eastus2.
 hosting = "appservice-free"
+# The previews' External tenant (factory/infra/previews: terraform output target_tfvars).
+entra_external_tenant_id    = "b9423072-52e3-464e-bacf-fc71b75defbc"
+entra_external_subdomain    = "kamfactorypv"
+entra_external_user_flow_id = "173cb019-685c-44dd-b747-771d254e0647"
