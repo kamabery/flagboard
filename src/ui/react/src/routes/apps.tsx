@@ -3,13 +3,20 @@ import { useLiveQuery } from '@tanstack/react-db'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
 import { useLowStockFilter } from '@/components/apps/low-stock-filter'
+import { AppsByFlag } from '@/components/registered-apps/home-redirect'
+import { RegisteredAppsList } from '@/components/registered-apps/registered-apps-list'
 import { appsCollection } from '@/db/collections'
 import { setDensity, useDensity, type Density } from '@/store/preferences'
 import type { App } from '@/lib/api'
 
 export const Route = createFileRoute('/apps')({
-  component: AppsPage,
+  component: Apps,
 })
+
+/** With `apps-list` on, the apps registered in the flag store (J-051); with it off, the sample App list below. */
+function Apps() {
+  return <AppsByFlag registered={<RegisteredAppsList />} sample={<AppsPage />} />
+}
 
 const densities: Array<{ value: Density; label: string }> = [
   { value: 'comfortable', label: 'Comfortable' },

@@ -4,23 +4,6 @@
  */
 
 export interface paths {
-    "/Flags": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Every feature flag, evaluated for the caller */
-        get: operations["GetFlags"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/Apps": {
         parameters: {
             query?: never;
@@ -47,6 +30,23 @@ export interface paths {
         };
         /** Get one app by its id */
         get: operations["GetApp"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/Flags": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every feature flag, evaluated for the caller */
+        get: operations["GetFlags"];
         put?: never;
         post?: never;
         delete?: never;
@@ -157,10 +157,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/registered-apps": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Every app registered in the flag store, with its flag counts and last change */
+        get: operations["GetRegisteredApps"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        App: {
+            /** Format: int32 */
+            id?: number;
+            isLowStock?: boolean;
+            name: string;
+            /** Format: int32 */
+            quantity: number;
+            /** Format: date */
+            updatedOn: string;
+        };
         AuthConfig: {
             authority: null | string;
             clientId: null | string;
@@ -176,6 +203,13 @@ export interface components {
         CurrentUser: {
             name: string;
         };
+        EnvironmentFlags: {
+            /** Format: int32 */
+            enabled: number;
+            environment: string;
+            /** Format: int32 */
+            total: number;
+        };
         FailNextRequest: {
             /** Format: int32 */
             count: number;
@@ -185,6 +219,11 @@ export interface components {
             failuresRemaining: number;
             /** Format: int32 */
             latencyMilliseconds: number;
+        };
+        LastChange: {
+            /** Format: date-time */
+            when: string;
+            who: string;
         };
         LatencyRequest: {
             /** Format: int32 */
@@ -198,15 +237,12 @@ export interface components {
             title?: null | string;
             type?: null | string;
         };
-        App: {
+        RegisteredApp: {
+            environments: components["schemas"]["EnvironmentFlags"][];
             /** Format: int32 */
-            id?: number;
-            isLowStock?: boolean;
+            flagCount: number;
+            lastChange: null | components["schemas"]["LastChange"];
             name: string;
-            /** Format: int32 */
-            quantity: number;
-            /** Format: date */
-            updatedOn: string;
         };
     };
     responses: never;
@@ -217,34 +253,6 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
-    GetFlags: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": {
-                        [key: string]: boolean;
-                    };
-                    "text/json": {
-                        [key: string]: boolean;
-                    };
-                    "text/plain": {
-                        [key: string]: boolean;
-                    };
-                };
-            };
-        };
-    };
     GetApps: {
         parameters: {
             query?: {
@@ -306,6 +314,34 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetFlags: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: boolean;
+                    };
+                    "text/json": {
+                        [key: string]: boolean;
+                    };
+                    "text/plain": {
+                        [key: string]: boolean;
+                    };
                 };
             };
         };
@@ -505,6 +541,46 @@ export interface operations {
                     "application/json": components["schemas"]["ProblemDetails"];
                     "text/json": components["schemas"]["ProblemDetails"];
                     "text/plain": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetRegisteredApps: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegisteredApp"][];
+                    "text/json": components["schemas"]["RegisteredApp"][];
+                    "text/plain": components["schemas"]["RegisteredApp"][];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
                 };
             };
         };

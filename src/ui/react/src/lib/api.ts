@@ -14,6 +14,9 @@ import { authHeaders } from './auth'
 /** Generated from the API's OpenAPI document — do not hand-edit the shape. */
 export type App = components['schemas']['App']
 
+/** An app registered in the flag store (J-051, behind `apps-list`). Generated, like App. */
+export type RegisteredApp = components['schemas']['RegisteredApp']
+
 const API_BASE = '/api'
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -38,4 +41,12 @@ export function fetchFlags(signal?: AbortSignal): Promise<Record<string, boolean
 
 export function fetchApps(signal?: AbortSignal): Promise<Array<App>> {
   return getJson<Array<App>>('/Apps', signal)
+}
+
+/**
+ * Every app registered in the flag store, sorted by name (GET /registered-apps). Needs a signed-in caller when
+ * sign-in is on; rejects on the 503 the API sends when it cannot read the store.
+ */
+export function fetchRegisteredApps(signal?: AbortSignal): Promise<Array<RegisteredApp>> {
+  return getJson<Array<RegisteredApp>>('/registered-apps', signal)
 }
