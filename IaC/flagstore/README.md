@@ -18,9 +18,9 @@ case, and `todoaudit` would be the audit table of an app named `todo`), and may 
 `<app>audit` is still a valid table name (63 at most). `variables.tf` refuses either.
 
 The account refuses shared keys: every reader and writer signs in with Entra. Flagboard lists the registered apps by
-listing this account's tables, so its read grant is on the whole account, not one table: Storage Table Data Reader
-for flagboard's API identity, scoped to the account, now lives in flagboard's `IaC/flags.tf` (from its
-`flags_table` value), not here. Another app's own `IaC/flags.tf` grants its identity Storage Table Data Reader;
+listing this account's tables, so its grant is on the whole account, not one table: Storage Table Data Contributor
+for flagboard's API identity (it reads every app's table and toggles their flags, auditing each to `<app>audit`),
+scoped to the account, lives in flagboard's `IaC/flags.tf` (from its `flags_table` value), not here. Another app's own `IaC/flags.tf` grants its identity Storage Table Data Reader;
 this root grants the writers.
 
 ## Apply
@@ -43,8 +43,8 @@ terraform output flags_table
 1. Point flagboard at its table: copy `flags_table["flagboard"]` into `IaC/envs/ephemeral.tfvars` (and `dev`,
    `staging` when those deploy) as `flags_table = { storage_account_id = "...", name = "flagboard" }`, in a human
    commit. From the next preview on, the factory's deploy writes that preview's flag rows (step 6a).
-   With that value set, flagboard's `IaC/flags.tf` grants its API identity Storage Table Data Reader on this account.
-2. Flagboard will toggle flags, so its API identity will need Storage Table Data Contributor on this account. That
-   upgrade of the read grant belongs in flagboard's own root (`IaC/flags.tf`), beside its identity, not here.
+   With that value set, flagboard's `IaC/flags.tf` grants its API identity access to this account.
+2. Done (J-053): flagboard toggles flags, so `IaC/flags.tf` grants its API identity Storage Table Data Contributor on
+   this account in place of Reader, beside its identity, not here.
 3. To register another app, add it to `apps` (a name that does not end in `audit`), apply, and put its
    `flags_table` value in that app's tfvars. The apply makes its `<app>audit` table too.

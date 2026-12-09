@@ -2,9 +2,9 @@
 import { InMemoryProvider, OpenFeature } from '@openfeature/web-sdk'
 import { OpenFeatureProvider } from '@openfeature/react-sdk'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { cleanup, render, screen, within } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AppFlagGrid } from '@/lib/api'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { FlagChangedError, type AppFlagGrid, type FlagState, type FlagToggle } from '@/lib/api'
 import { authStore } from '@/lib/auth'
 import { FlagGrid, FlagGridPage } from './flag-grid'
 
@@ -23,9 +23,10 @@ const grid: AppFlagGrid = {
       enabled: { preview: true, dev: null, prod: null, qa: null },
     },
   ],
+  canToggle: false,
 }
 
-const empty: AppFlagGrid = { app: 'shop', environments: [], flags: [] }
+const empty: AppFlagGrid = { app: 'shop', environments: [], flags: [], canToggle: false }
 
 async function renderPage(flagOn: boolean, load: (name: string) => Promise<AppFlagGrid>) {
   await OpenFeature.setProviderAndWait(
@@ -132,5 +133,224 @@ describe('the flag grid', () => {
 
     expect(screen.getByText('No flags registered for shop yet')).toBeTruthy()
     expect(screen.queryByRole('table')).toBeNull()
+  })
+})
+
+// J-053: toggling a flag on the grid, behind flag-toggle.
+
+const READ_ONLY = 'Read-only: toggling needs the FlagAdmin role'
+
+const toggleGrid: AppFlagGrid = {
+  app: 'shop',
+  environments: ['dev', 'prod'],
+  flags: [
+    { key: 'checkout', description: null, enabled: { dev: false, prod: true } },
+    { key: 'search', description: null, enabled: { dev: true, prod: null } },
+  ],
+  canToggle: true,
+}
+
+type Toggle = (app: string, environment: string, key: string, body: FlagToggle) => Promise<FlagState>
+
+const ok: Toggle = (app, environment, key, body) => Promise.resolve({ app, environment, key, enabled: body.enabled })
+
+async function renderToggle(
+  toggleOn: boolean,
+  options: { grid?: AppFlagGrid; load?: (name: string) => Promise<AppFlagGrid>; toggle?: Toggle } = {},
+) {
+  const off = { variants: { on: true, off: false }, defaultVariant: 'off', disabled: false }
+  const on = { ...off, defaultVariant: 'on' }
+  await OpenFeature.setProviderAndWait(
+    new InMemoryProvider({ 'flag-grid': on, 'flag-toggle': toggleOn ? on : off }),
+  )
+  const load = options.load ?? vi.fn(() => Promise.resolve(options.grid ?? toggleGrid))
+  const toggle = options.toggle ?? vi.fn(ok)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <OpenFeatureProvider>
+      <QueryClientProvider client={queryClient}>
+        <FlagGridPage name="shop" load={load} toggle={toggle} />
+      </QueryClientProvider>
+    </OpenFeatureProvider>,
+  )
+  await screen.findByRole('table')
+  return { load, toggle }
+}
+
+function cellOf(key: string, environment: string) {
+  const row = screen.getAllByRole('row').find((r) => within(r).queryByRole('rowheader')?.textContent?.includes(key))!
+  const index = ['dev', 'prod'].indexOf(environment)
+  return within(row).getAllByRole('cell')[index]
+}
+
+function switchOf(key: string, environment: string) {
+  return screen.getByRole('switch', { name: `${key} in ${environment}` }) as HTMLInputElement
+}
+
+describe('toggling a flag (J-053, behind flag-toggle)', () => {
+  beforeAll(() => {
+    // jsdom has no modal dialog; the browser's showModal and close are stood in for with the open attribute and the
+    // close event the Dialog component listens to.
+    const proto = HTMLDialogElement.prototype
+    proto.showModal ??= function (this: HTMLDialogElement) {
+      this.setAttribute('open', '')
+    }
+    proto.close = function (this: HTMLDialogElement) {
+      if (!this.hasAttribute('open')) return
+      this.removeAttribute('open')
+      this.dispatchEvent(new Event('close'))
+    }
+  })
+
+  it('AC9 off: badges as today, no switch, no FlagAdmin line, and the toggle is never called', async () => {
+    const { toggle } = await renderToggle(false)
+
+    expect(screen.queryByRole('switch')).toBeNull()
+    expect(screen.queryByText(READ_ONLY)).toBeNull()
+    expect(cellOf('checkout', 'dev').textContent).toBe('Off')
+    expect(cellOf('checkout', 'prod').textContent).toBe('On')
+    expect(toggle).not.toHaveBeenCalled()
+  })
+
+  it('AC10: every cell with a row has an enabled switch labelled with flag and environment, On/Off beside it; "—" has none', async () => {
+    await renderToggle(true)
+
+    expect(screen.getAllByRole('switch')).toHaveLength(3)
+    const dev = switchOf('checkout', 'dev')
+    expect(dev.disabled).toBe(false)
+    expect(dev.checked).toBe(false)
+    expect(cellOf('checkout', 'dev').textContent).toContain('Off')
+    expect(switchOf('checkout', 'prod').checked).toBe(true)
+    expect(cellOf('checkout', 'prod').textContent).toContain('On')
+    expect(switchOf('search', 'dev').checked).toBe(true)
+
+    const missing = cellOf('search', 'prod')
+    expect(within(missing).getByLabelText('not registered').textContent).toContain('—')
+    expect(within(missing).queryByRole('switch')).toBeNull()
+  })
+
+  it('AC11: a non-prod flip calls toggle once with the opposite and the shown value, no dialog, then shows the new value', async () => {
+    const { toggle } = await renderToggle(true)
+
+    fireEvent.click(switchOf('checkout', 'dev'))
+
+    expect(screen.queryByRole('dialog')).toBeNull()
+    await waitFor(() => expect(switchOf('checkout', 'dev').checked).toBe(true))
+    expect(toggle).toHaveBeenCalledTimes(1)
+    expect(toggle).toHaveBeenCalledWith('shop', 'dev', 'checkout', { enabled: true, expected: false })
+    expect(cellOf('checkout', 'dev').textContent).toContain('On')
+  })
+
+  it('AC12: a prod flip asks "Turn <flag> off in prod?"; Cancel makes no call and leaves the switch on', async () => {
+    const { toggle } = await renderToggle(true)
+
+    fireEvent.click(switchOf('checkout', 'prod'))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Turn checkout off in prod?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(toggle).not.toHaveBeenCalled()
+    expect(switchOf('checkout', 'prod').checked).toBe(true)
+  })
+
+  it('AC12: Esc on the prod confirmation makes no call either', async () => {
+    const { toggle } = await renderToggle(true)
+
+    fireEvent.click(switchOf('checkout', 'prod'))
+    const dialog = await screen.findByRole('dialog', { name: 'Turn checkout off in prod?' })
+    ;(dialog as HTMLDialogElement).close()
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(toggle).not.toHaveBeenCalled()
+    expect(switchOf('checkout', 'prod').checked).toBe(true)
+  })
+
+  it('AC12: a prod flip on asks "Turn <flag> on in prod?" and confirming makes the call', async () => {
+    const offInProd: AppFlagGrid = {
+      ...toggleGrid,
+      flags: [{ key: 'checkout', description: null, enabled: { dev: false, prod: false } }],
+    }
+    const { toggle } = await renderToggle(true, { grid: offInProd })
+
+    fireEvent.click(switchOf('checkout', 'prod'))
+
+    const dialog = await screen.findByRole('dialog', { name: 'Turn checkout on in prod?' })
+    expect(toggle).not.toHaveBeenCalled()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Turn on' }))
+
+    await waitFor(() => expect(toggle).toHaveBeenCalledTimes(1))
+    expect(toggle).toHaveBeenCalledWith('shop', 'prod', 'checkout', { enabled: true, expected: false })
+    await waitFor(() => expect(switchOf('checkout', 'prod').checked).toBe(true))
+  })
+
+  it('AC12: confirming "Turn <flag> off in prod?" makes the call', async () => {
+    const { toggle } = await renderToggle(true)
+
+    fireEvent.click(switchOf('checkout', 'prod'))
+    const dialog = await screen.findByRole('dialog', { name: 'Turn checkout off in prod?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Turn off' }))
+
+    await waitFor(() => expect(toggle).toHaveBeenCalledWith('shop', 'prod', 'checkout', { enabled: false, expected: true }))
+  })
+
+  it('AC13: canToggle false disables every switch and says why under the heading', async () => {
+    const { toggle } = await renderToggle(true, { grid: { ...toggleGrid, canToggle: false } })
+
+    const switches = screen.getAllByRole('switch') as HTMLInputElement[]
+    expect(switches).toHaveLength(3)
+    for (const s of switches) expect(s.disabled).toBe(true)
+    const line = screen.getByText(READ_ONLY)
+    expect(line.compareDocumentPosition(screen.getByRole('heading', { name: 'shop' })) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+
+    fireEvent.click(switchOf('checkout', 'dev'))
+    expect(toggle).not.toHaveBeenCalled()
+  })
+
+  it('AC13: canToggle true has no read-only line', async () => {
+    await renderToggle(true)
+
+    expect(screen.queryByText(READ_ONLY)).toBeNull()
+  })
+
+  it('AC14: a rejected toggle shows a danger alert above the grid naming flag and environment; the switch keeps the old value', async () => {
+    const toggle = vi.fn<Toggle>(() => Promise.reject(new Error('PUT failed: 503')))
+    await renderToggle(true, { toggle })
+
+    fireEvent.click(switchOf('checkout', 'dev'))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('checkout')
+    expect(alert.textContent).toContain('dev')
+    expect(alert.compareDocumentPosition(screen.getByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(switchOf('checkout', 'dev').checked).toBe(false)
+    expect(cellOf('checkout', 'dev').textContent).toContain('Off')
+  })
+
+  it('AC15: a 409 says the flag changed since the grid loaded, reloads the grid and shows the current value', async () => {
+    const changed: AppFlagGrid = {
+      ...toggleGrid,
+      flags: [
+        { key: 'checkout', description: null, enabled: { dev: true, prod: true } },
+        { key: 'search', description: null, enabled: { dev: true, prod: null } },
+      ],
+    }
+    const load = vi.fn<(name: string) => Promise<AppFlagGrid>>()
+      .mockResolvedValueOnce(toggleGrid)
+      .mockResolvedValue(changed)
+    const toggle = vi.fn<Toggle>(() =>
+      Promise.reject(new FlagChangedError({ app: 'shop', environment: 'dev', key: 'checkout', enabled: true })),
+    )
+    await renderToggle(true, { load, toggle })
+
+    fireEvent.click(switchOf('checkout', 'dev'))
+
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toMatch(/changed since the grid loaded/)
+    expect(alert.textContent).toContain('checkout')
+    expect(alert.textContent).toContain('dev')
+    await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(switchOf('checkout', 'dev').checked).toBe(true))
+    expect(toggle).toHaveBeenCalledTimes(1)
   })
 })
