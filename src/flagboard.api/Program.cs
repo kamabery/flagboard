@@ -21,6 +21,9 @@ builder.AddServiceDefaults();
 // store is configured, else flags.json's defaults. See FeatureFlagExtensions in servicedefaults and docs/FLAGS.md.
 builder.AddFeatureFlags();
 
+// The central flag store's account, so the flag grid can read any registered app's table. See FlagStoreConfigurator.
+builder.ConfigureFlagStoreBuilder();
+
 // Add services to the container.
 
 // The filter puts entity.type and entity.id on every log of an action with an {id} - see

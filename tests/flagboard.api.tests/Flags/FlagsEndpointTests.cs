@@ -61,11 +61,22 @@ public sealed class FlagsEndpointTests : IAsyncLifetime
         manifest.Default(Sample).ShouldBe(false);
     }
 
+    /// <summary>
+    /// The API serving a manifest of the sample alone, so the test below names every key it should get back however many
+    /// flags the app's own flags.json has grown (J-052 added flag-grid).
+    /// </summary>
+    private static WebApplicationFactory<Program> SampleOnlyManifest(WebApplicationFactory<Program> host) =>
+        host.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<FlagManifest>();
+            services.AddSingleton(FlagManifest.Parse($$"""[{ "key": "{{Sample}}", "default": false }]"""));
+        }));
+
     [Fact]
     public async Task Flags_returns_every_manifest_key_evaluated_on_the_server()
     {
-        var off = await _factory.CreateClient().GetFromJsonAsync<Dictionary<string, bool>>("/flags");
-        var on = await With(SampleOn()).CreateClient().GetFromJsonAsync<Dictionary<string, bool>>("/flags");
+        var off = await SampleOnlyManifest(_factory).CreateClient().GetFromJsonAsync<Dictionary<string, bool>>("/flags");
+        var on = await SampleOnlyManifest(With(SampleOn())).CreateClient().GetFromJsonAsync<Dictionary<string, bool>>("/flags");
 
         // Every key of flags.json: the sample and, since J-051, apps-list (off in both, its default).
         off.ShouldBe(new Dictionary<string, bool> { [Sample] = false, ["apps-list"] = false });

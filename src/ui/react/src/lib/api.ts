@@ -17,6 +17,12 @@ export type App = components['schemas']['App']
 /** An app registered in the flag store (J-051, behind `apps-list`). Generated, like App. */
 export type RegisteredApp = components['schemas']['RegisteredApp']
 
+/** One app's flags across environments (GET /Apps/{name}/flags, behind the flag-grid flag). */
+export type AppFlagGrid = components['schemas']['AppFlagGrid']
+
+/** One flag's row of the grid: per environment its Enabled, or null where it has no row (not registered). */
+export type AppFlag = components['schemas']['AppFlag']
+
 const API_BASE = '/api'
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -49,4 +55,8 @@ export function fetchApps(signal?: AbortSignal): Promise<Array<App>> {
  */
 export function fetchRegisteredApps(signal?: AbortSignal): Promise<Array<RegisteredApp>> {
   return getJson<Array<RegisteredApp>>('/registered-apps', signal)
+}
+
+export function fetchAppFlags(name: string, signal?: AbortSignal): Promise<AppFlagGrid> {
+  return getJson<AppFlagGrid>(`/Apps/${encodeURIComponent(name)}/flags`, signal)
 }

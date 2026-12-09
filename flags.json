@@ -7,6 +7,13 @@
     "created": "2026-12-04"
   },
   {
+    "key": "flag-grid",
+    "description": "The read-only flag grid at /apps/<name> (GET /Apps/{name}/flags): one app's flags across environments.",
+    "default": false,
+    "owner": "J-052",
+    "created": "2026-12-08"
+  },
+  {
     "key": "apps-list",
     "description": "The apps list (J-051): GET /registered-apps and /apps listing every app registered in the flag store, /apps/<name>, and / redirecting to /apps.",
     "default": false,
