@@ -55,6 +55,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/Apps/{name}/flags/{environment}/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Turn one app's flag on or off in one environment, audited */
+        put: operations["ToggleAppFlag"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/Flags": {
         parameters: {
             query?: never;
@@ -231,6 +248,7 @@ export interface components {
         };
         AppFlagGrid: {
             app: string;
+            canToggle: boolean;
             environments: string[];
             flags: components["schemas"]["AppFlag"][];
         };
@@ -259,6 +277,16 @@ export interface components {
         FailNextRequest: {
             /** Format: int32 */
             count: number;
+        };
+        FlagState: {
+            app: string;
+            enabled: boolean;
+            environment: string;
+            key: string;
+        };
+        FlagToggle: {
+            enabled: boolean;
+            expected: boolean;
         };
         HarnessState: {
             /** Format: int32 */
@@ -413,6 +441,98 @@ export interface operations {
                 };
                 content: {
                     "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ToggleAppFlag: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+                environment: string;
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/*+json": components["schemas"]["FlagToggle"];
+                "application/json": components["schemas"]["FlagToggle"];
+                "text/json": components["schemas"]["FlagToggle"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagState"];
+                    "text/json": components["schemas"]["FlagState"];
+                    "text/plain": components["schemas"]["FlagState"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                    "text/plain": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FlagState"];
+                    "text/json": components["schemas"]["FlagState"];
+                    "text/plain": components["schemas"]["FlagState"];
                 };
             };
             /** @description Service Unavailable */
