@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
+import { HomeRedirect } from '@/components/registered-apps/home-redirect'
 import { Alert } from '@/components/ui/alert'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/cn'
@@ -8,8 +9,17 @@ import { fetchApps } from '@/lib/api'
 import { appsQueryKey } from '@/db/collections'
 
 export const Route = createFileRoute('/')({
-  component: HomePage,
+  component: Home,
 })
+
+/** With `apps-list` on, `/` is the apps list (J-051); with it off, the dashboard below. */
+function Home() {
+  return (
+    <HomeRedirect>
+      <HomePage />
+    </HomeRedirect>
+  )
+}
 
 /**
  * The dashboard home (docs/DESIGN.md, 4.1): a complete view of the entities,

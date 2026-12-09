@@ -49,6 +49,9 @@ builder.ConfigureAuthBuilder();
 // providers are wired and why the connection string arrives rather than being configured here.
 builder.ConfigurePersistenceBuilder();
 
+// The apps list (J-051): every table of the flag store account. See RegisteredAppsConfigurator.
+builder.ConfigureRegisteredAppsBuilder();
+
 // The browser telemetry relay at /api/otel and its rate limit - see OtlpRelayController.
 builder.ConfigureOtlpRelayBuilder();
 

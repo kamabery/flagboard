@@ -160,6 +160,27 @@
         ],
         "type": "object"
       },
+      "EnvironmentFlags": {
+        "properties": {
+          "enabled": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "total": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "environment",
+          "enabled",
+          "total"
+        ],
+        "type": "object"
+      },
       "FailNextRequest": {
         "properties": {
           "count": {
@@ -186,6 +207,22 @@
         "required": [
           "latencyMilliseconds",
           "failuresRemaining"
+        ],
+        "type": "object"
+      },
+      "LastChange": {
+        "properties": {
+          "when": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "who": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "who",
+          "when"
         ],
         "type": "object"
       },
@@ -232,6 +269,40 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "RegisteredApp": {
+        "properties": {
+          "environments": {
+            "items": {
+              "$ref": "#/components/schemas/EnvironmentFlags"
+            },
+            "type": "array"
+          },
+          "flagCount": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastChange": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LastChange"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "flagCount",
+          "environments",
+          "lastChange"
+        ],
         "type": "object"
       }
     }
@@ -805,6 +876,127 @@
           "Auth"
         ]
       }
+    },
+    "/registered-apps": {
+      "get": {
+        "operationId": "GetRegisteredApps",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisteredApp"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisteredApp"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/RegisteredApp"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Every app registered in the flag store, with its flag counts and last change",
+        "tags": [
+          "RegisteredApps"
+        ]
+      }
+    },
+    "/registered-apps/{name}": {
+      "get": {
+        "operationId": "GetRegisteredApp",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredApp"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredApp"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisteredApp"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One app registered in the flag store, the same summary as its list item",
+        "tags": [
+          "RegisteredApps"
+        ]
+      }
     }
   },
   "tags": [
@@ -825,6 +1017,9 @@
     },
     {
       "name": "Harness"
+    },
+    {
+      "name": "RegisteredApps"
     }
   ]
 }

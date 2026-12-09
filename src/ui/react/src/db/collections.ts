@@ -6,6 +6,9 @@ import { logError } from '@/lib/telemetry'
 
 export const appsQueryKey = ['apps'] as const
 
+/** The apps registered in the flag store (J-051), read with plain TanStack Query: a list, never edited here. */
+export const registeredAppsQueryKey = ['registered-apps'] as const
+
 /**
  * TanStack DB collection backed by TanStack Query. Components read it with
  * `useLiveQuery`, which re-runs incrementally instead of re-filtering on
