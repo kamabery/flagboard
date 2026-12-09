@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using NSubstitute;
 using NSubstitute.ExceptionExtensions;
 using OpenFeature;
+using OpenTelemetry.Logs;
 using flagboard.api.Services;
 using flagboard.api.tests.Flags;
 using flagboard.api.tests.Infrastructure;
@@ -281,5 +282,125 @@ public sealed class RegisteredAppsControllerTests : IAsyncLifetime
         await using var host = Host(flagOn: true, SampleAccount());
 
         (await host.CreateClient().GetAsync("/registered-apps")).StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // Rework 3: GET /registered-apps/{name}, one app's summary, the same shape as a list item.
+
+    private const string ControllerCategory = "flagboard.api.Controllers.RegisteredAppsController";
+    private const string NotFoundFormat = "Registered app not found";
+
+    private CapturingLogProcessor CaptureLogs(WebApplicationFactory<Program> host, out WebApplicationFactory<Program> captured)
+    {
+        var logs = new CapturingLogProcessor();
+        captured = host.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.ConfigureOpenTelemetryLoggerProvider(l => l.AddProcessor(logs))));
+        return logs;
+    }
+
+    [Fact]
+    public async Task One_app_is_its_list_item()
+    {
+        await using var host = Host(flagOn: true, SampleAccount());
+        var client = host.CreateClient();
+
+        var listed = (await ListAsync(client)).Single(a => a.Name == "alpha");
+        var response = await client.GetAsync("/registered-apps/alpha");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var one = (await response.Content.ReadFromJsonAsync<RegisteredApp>()).ShouldNotBeNull();
+        one.ShouldSatisfyAllConditions(
+            () => one.Name.ShouldBe("alpha"),
+            () => one.FlagCount.ShouldBe(listed.FlagCount),
+            () => one.Environments.ShouldBe(listed.Environments),
+            () => one.LastChange.ShouldBe(listed.LastChange));
+    }
+
+    [Fact]
+    public async Task One_app_with_no_rows_and_no_audit_table_is_found_empty()
+    {
+        await using var host = Host(flagOn: true, SampleAccount());
+
+        var beta = (await host.CreateClient().GetFromJsonAsync<RegisteredApp>("/registered-apps/beta")).ShouldNotBeNull();
+
+        beta.ShouldSatisfyAllConditions(
+            () => beta.FlagCount.ShouldBe(0),
+            () => beta.Environments.ShouldBeEmpty(),
+            () => beta.LastChange.ShouldBeNull());
+    }
+
+    [Theory]
+    [InlineData("0")]
+    [InlineData("gamma")]
+    [InlineData("alphaaudit")]
+    public async Task An_unknown_app_is_a_404_problem(string name)
+    {
+        await using var host = Host(flagOn: true, SampleAccount());
+
+        var response = await host.CreateClient().GetAsync($"/registered-apps/{name}");
+
+        response.StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        response.Content.Headers.ContentType.ShouldNotBeNull().MediaType.ShouldBe("application/problem+json");
+    }
+
+    [Fact]
+    public async Task An_unknown_app_logs_its_miss_at_Information_under_the_app()
+    {
+        await using var host = Host(flagOn: true, SampleAccount());
+        var logs = CaptureLogs(host, out var captured);
+        await using var _ = captured;
+
+        await captured.CreateClient().GetAsync("/registered-apps/0");
+
+        var record = logs.Records
+            .Where(r => r.Category == ControllerCategory && Equals(r.Attributes.GetValueOrDefault("{OriginalFormat}"), NotFoundFormat))
+            .ShouldHaveSingleItem();
+        record.ShouldSatisfyAllConditions(
+            () => record.Level.ShouldBe(Microsoft.Extensions.Logging.LogLevel.Information),
+            () => record.Attributes["entity.type"].ShouldBe("RegisteredApp"),
+            () => record.Attributes["entity.id"].ShouldBe("0"));
+    }
+
+    [Fact]
+    public async Task One_app_with_no_flag_store_configured_is_a_404()
+    {
+        await using var host = Host(flagOn: true, account: null);
+
+        (await host.CreateClient().GetAsync("/registered-apps/alpha")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task One_app_from_an_unreadable_store_is_a_503_that_leaks_nothing()
+    {
+        var account = Substitute.For<TableServiceClient>();
+        account.QueryAsync(Arg.Any<string>(), Arg.Any<int?>(), Arg.Any<CancellationToken>())
+            .Throws(new RequestFailedException(403, "secret-account AuthorizationPermissionMismatch token=abc"));
+        await using var host = Host(flagOn: true, account);
+
+        var response = await host.CreateClient().GetAsync("/registered-apps/alpha");
+        var body = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        body.ShouldContain("Could not read the flag store");
+        body.ShouldNotContain("secret-account");
+        body.ShouldNotContain("token=abc");
+    }
+
+    [Fact]
+    public async Task One_app_with_the_flag_off_is_a_404()
+    {
+        await using var host = Host(flagOn: false, SampleAccount());
+
+        (await host.CreateClient().GetAsync("/registered-apps/alpha")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task One_app_with_sign_in_on_needs_a_signed_in_caller()
+    {
+        await using var host = Host(flagOn: true, SampleAccount(), signIn: true);
+        var anonymous = host.CreateClient();
+        var signedIn = host.CreateClient();
+        signedIn.DefaultRequestHeaders.Add(ClaimsAuthHandler.ClaimsHeader, "sub=user-1");
+
+        (await anonymous.GetAsync("/registered-apps/alpha")).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+        (await signedIn.GetAsync("/registered-apps/alpha")).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 }

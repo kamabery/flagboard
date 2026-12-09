@@ -56,22 +56,43 @@ public sealed class RegisteredAppsReader(TableServiceClient? account)
     {
         if (account is null) return [];
 
-        var tables = new List<string>();
-        await foreach (var table in account.QueryAsync((string?)null, null, cancellationToken))
-            tables.Add(table.Name);
-
-        var audits = tables.Where(IsAudit).ToDictionary(t => t, StringComparer.OrdinalIgnoreCase);
+        var tables = await ListTablesAsync(cancellationToken);
         var apps = new List<RegisteredApp>();
         foreach (var name in tables.Where(t => !IsAudit(t)).Order(StringComparer.OrdinalIgnoreCase))
-        {
-            var (flagCount, environments) = await ReadFlagsAsync(name, cancellationToken);
-            var lastChange = audits.TryGetValue(name + AuditSuffix, out var audit)
-                ? await ReadLastChangeAsync(audit, cancellationToken)
-                : null;
-            apps.Add(new RegisteredApp(name, flagCount, environments, lastChange));
-        }
+            apps.Add(await SummarizeAsync(name, tables, cancellationToken));
 
         return apps;
+    }
+
+    /// <summary>
+    /// The app named <paramref name="name"/> (table names are case-insensitive), the same summary as its list item; null
+    /// when no store is configured or no app table has that name (an audit table is not an app). Throws when the store is
+    /// configured but cannot be read.
+    /// </summary>
+    /// <remarks>The name is only compared with the listed table names, never put into a query.</remarks>
+    public async Task<RegisteredApp?> ReadOneAsync(string name, CancellationToken cancellationToken)
+    {
+        if (account is null) return null;
+
+        var tables = await ListTablesAsync(cancellationToken);
+        var table = tables.FirstOrDefault(t => !IsAudit(t) && string.Equals(t, name, StringComparison.OrdinalIgnoreCase));
+        return table is null ? null : await SummarizeAsync(table, tables, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<string>> ListTablesAsync(CancellationToken cancellationToken)
+    {
+        var tables = new List<string>();
+        await foreach (var table in account!.QueryAsync((string?)null, null, cancellationToken))
+            tables.Add(table.Name);
+        return tables;
+    }
+
+    private async Task<RegisteredApp> SummarizeAsync(string name, IReadOnlyList<string> tables, CancellationToken cancellationToken)
+    {
+        var (flagCount, environments) = await ReadFlagsAsync(name, cancellationToken);
+        var audit = tables.FirstOrDefault(t => string.Equals(t, name + AuditSuffix, StringComparison.OrdinalIgnoreCase));
+        var lastChange = audit is null ? null : await ReadLastChangeAsync(audit, cancellationToken);
+        return new RegisteredApp(name, flagCount, environments, lastChange);
     }
 
     private static bool IsAudit(string table) => table.EndsWith(AuditSuffix, StringComparison.OrdinalIgnoreCase);
