@@ -5,5 +5,12 @@
     "default": false,
     "owner": "scaffold",
     "created": "2026-12-04"
+  },
+  {
+    "key": "flag-grid",
+    "description": "The read-only flag grid at /apps/<name> (GET /Apps/{name}/flags): one app's flags across environments.",
+    "default": false,
+    "owner": "J-052",
+    "created": "2026-12-08"
   }
 ]

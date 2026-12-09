@@ -39,7 +39,11 @@ public static partial class AuthConfigurator
         var authentication = builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme);
 
         var authority = builder.Configuration[AuthorityKey];
-        if (string.IsNullOrWhiteSpace(authority)) return builder;
+        if (string.IsNullOrWhiteSpace(authority))
+        {
+            builder.Services.Configure<MvcOptions>(options => options.Conventions.Add(new SignInOff()));
+            return builder;
+        }
 
         authentication.AddJwtBearer(options =>
         {
@@ -98,6 +102,21 @@ public static partial class AuthConfigurator
             var roles = action.Attributes.OfType<RequireRoleAttribute>().Concat(action.Controller.Attributes.OfType<RequireRoleAttribute>());
             foreach (var role in roles.Select(r => r.Role).Distinct(StringComparer.Ordinal))
                 action.Filters.Add(new AuthorizeFilter(new AuthorizationPolicyBuilder().RequireRole(role).Build()));
+        }
+    }
+
+    /// <summary>
+    /// With sign-in off, an action's explicit <c>[Authorize]</c> (a read only signed-in users may make) is open, as
+    /// writes and <see cref="RequireRoleAttribute"/> are: no scheme is registered, so a challenge would throw. Marking
+    /// the endpoint anonymous lets the authorization middleware pass it without challenging.
+    /// </summary>
+    private sealed class SignInOff : IActionModelConvention
+    {
+        public void Apply(ActionModel action)
+        {
+            var authorized = action.Attributes.OfType<IAuthorizeData>().Any() || action.Controller.Attributes.OfType<IAuthorizeData>().Any();
+            if (!authorized) return;
+            foreach (var selector in action.Selectors) selector.EndpointMetadata.Add(new AllowAnonymousAttribute());
         }
     }
 

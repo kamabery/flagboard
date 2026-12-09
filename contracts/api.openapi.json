@@ -1,6 +1,87 @@
 {
   "components": {
     "schemas": {
+      "App": {
+        "properties": {
+          "id": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "isLowStock": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "updatedOn": {
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "quantity",
+          "updatedOn"
+        ],
+        "type": "object"
+      },
+      "AppFlag": {
+        "properties": {
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabled": {
+            "additionalProperties": {
+              "type": [
+                "null",
+                "boolean"
+              ]
+            },
+            "type": "object"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "description",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "AppFlagGrid": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "environments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "flags": {
+            "items": {
+              "$ref": "#/components/schemas/AppFlag"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "app",
+          "environments",
+          "flags"
+        ],
+        "type": "object"
+      },
       "AuthConfig": {
         "properties": {
           "authority": {
@@ -152,34 +233,6 @@
           }
         },
         "type": "object"
-      },
-      "App": {
-        "properties": {
-          "id": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "isLowStock": {
-            "type": "boolean"
-          },
-          "name": {
-            "type": "string"
-          },
-          "quantity": {
-            "format": "int32",
-            "type": "integer"
-          },
-          "updatedOn": {
-            "format": "date",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "quantity",
-          "updatedOn"
-        ],
-        "type": "object"
       }
     }
   },
@@ -189,46 +242,6 @@
   },
   "openapi": "3.1.1",
   "paths": {
-    "/Flags": {
-      "get": {
-        "operationId": "GetFlags",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object"
-                }
-              },
-              "text/json": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object"
-                }
-              },
-              "text/plain": {
-                "schema": {
-                  "additionalProperties": {
-                    "type": "boolean"
-                  },
-                  "type": "object"
-                }
-              }
-            },
-            "description": "OK"
-          }
-        },
-        "summary": "Every feature flag, evaluated for the caller",
-        "tags": [
-          "Flags"
-        ]
-      }
-    },
     "/Apps": {
       "get": {
         "operationId": "GetApps",
@@ -333,6 +346,137 @@
         "summary": "Get one app by its id",
         "tags": [
           "Apps"
+        ]
+      }
+    },
+    "/Apps/{name}/flags": {
+      "get": {
+        "operationId": "GetAppFlags",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppFlagGrid"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppFlagGrid"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppFlagGrid"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "503": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One app\u0027s flags across environments, read-only",
+        "tags": [
+          "AppFlags"
+        ]
+      }
+    },
+    "/Flags": {
+      "get": {
+        "operationId": "GetFlags",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "additionalProperties": {
+                    "type": "boolean"
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Every feature flag, evaluated for the caller",
+        "tags": [
+          "Flags"
         ]
       }
     },
@@ -665,6 +809,12 @@
   },
   "tags": [
     {
+      "name": "AppFlags"
+    },
+    {
+      "name": "Apps"
+    },
+    {
       "name": "Auth"
     },
     {
@@ -675,9 +825,6 @@
     },
     {
       "name": "Harness"
-    },
-    {
-      "name": "Apps"
     }
   ]
 }

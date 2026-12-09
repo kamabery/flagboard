@@ -14,6 +14,12 @@ import { authHeaders } from './auth'
 /** Generated from the API's OpenAPI document — do not hand-edit the shape. */
 export type App = components['schemas']['App']
 
+/** One app's flags across environments (GET /Apps/{name}/flags, behind the flag-grid flag). */
+export type AppFlagGrid = components['schemas']['AppFlagGrid']
+
+/** One flag's row of the grid: per environment its Enabled, or null where it has no row (not registered). */
+export type AppFlag = components['schemas']['AppFlag']
+
 const API_BASE = '/api'
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -38,4 +44,8 @@ export function fetchFlags(signal?: AbortSignal): Promise<Record<string, boolean
 
 export function fetchApps(signal?: AbortSignal): Promise<Array<App>> {
   return getJson<Array<App>>('/Apps', signal)
+}
+
+export function fetchAppFlags(name: string, signal?: AbortSignal): Promise<AppFlagGrid> {
+  return getJson<AppFlagGrid>(`/Apps/${encodeURIComponent(name)}/flags`, signal)
 }
