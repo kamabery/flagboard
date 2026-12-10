@@ -1,12 +1,10 @@
-# State lives in HCP Terraform, in flagboard's project, as the workspace flagboard-flagstore. The project's variable
-# set (factory-azure) carries the Azure credentials, so a hand apply needs no Azure secret. See README.md.
-# The block names the workspace (TF_WORKSPACE only selects one that exists), so the first init creates it;
-# the organization comes from TF_CLOUD_ORGANIZATION.
+# State lives in the factory's Terraform state account (ai-factory, factory/infra/tfstate), container `roots`, opened with
+# your own `az login`: only the account's admin can. See README.md.
+# terraform init -backend-config="storage_account_name=<account>"
 terraform {
-  cloud {
-    workspaces {
-      name    = "flagboard-flagstore"
-      project = "flagboard"
-    }
+  backend "azurerm" {
+    container_name   = "roots"
+    key              = "flagstore.tfstate"
+    use_azuread_auth = true
   }
 }

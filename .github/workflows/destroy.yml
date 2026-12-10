@@ -1,0 +1,33 @@
+# Takes a factory job's preview down. The factory dispatches it on main, with the commit the preview was applied at:
+# Terraform destroys what that commit's IaC made. All the work is in the locked workflow (see deploy.yml).
+
+name: destroy
+run-name: destroy ${{ inputs.environment }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: j<NNN>, a factory job's ephemeral preview
+        type: string
+        required: true
+      commit:
+        description: the commit it was applied at
+        type: string
+        required: true
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: deploy-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  destroy:
+    uses: kamabery/ai-factory/.github/workflows/preview-terraform.yml@main
+    with:
+      action: destroy
+      environment: ${{ inputs.environment }}
+      commit: ${{ inputs.commit }}

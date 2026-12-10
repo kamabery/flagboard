@@ -1,44 +1,42 @@
-# Build, migrate, provision, publish.
+# Build, migrate, provision, publish: one factory job's ephemeral preview (j<NNN>), dispatched on the job's branch.
 #
-# One job rather than four, because every step after the first needs a `terraform output` from the
-# step before it, and passing those between jobs would mean serialising them through artifacts for
-# no gain.
+# Terraform never runs in this file. It runs in the locked workflow, which the jobs below call: the only thing Azure
+# lets sign in as the identity that can apply, and one an agent's branch cannot edit. This file can be edited on a
+# branch, so it signs in as a weaker identity: Contributor, which cannot grant a role.
+#
+#   decide    does this deploy need anything but the front end?
+#   current   (a front-end-only deploy) the outputs of what is already up
+#   registry  locked: the registry and the database, which the build needs first
+#   build     the images, and the database's login and schema
+#   apply     locked: everything else
+#   publish   the front ends and code that deploys as a zip
+#
+# The jobs share only what the locked workflow outputs, which leaves out anything sensitive: a step that needs a secret
+# reads it from Azure.
 #
 # The steps guard themselves on what this project actually contains - hashFiles for the React and
 # Blazor front ends, a glob for the events service - so the same file works whether or not those
 # were scaffolded. Nothing here needs editing when one is added later.
 #
-# Dispatch only. Nothing deploys on a push: merging leaves dev and staging ready to deploy, and a
-# person (or the factory, for a preview) decides when. Production is not deployed from here at all,
-# and variables.tf refuses it as well.
+# Dispatch only: nothing deploys on a push. dev and staging have no route yet, and production is refused by
+# variables.tf as well.
 #
-# Under hosting = "appservice-free" (envs/<environment>.tfvars; IaC/README.md, "Hosting on App Service F1") there are
+# Under hosting = "appservice-free" (envs/ephemeral.tfvars; IaC/README.md, "Hosting on App Service F1") there are
 # no images and no Static Web Apps: the API is published as a zip with the built UI in its wwwroot, onto one F1 web
 # app, and every deploy takes the full path.
 #
-# Optional `since` is the commit the environment was last applied at (the factory passes it when it
-# redeploys over a live preview). When every file changed since then is under src/ui/ and the
-# environment's Terraform outputs already exist, this is a front-end-only deploy: it skips both
-# applies, the images, the database firewall, the schema and Functions, and just publishes the front
-# end(s). In every other case, an empty `since` included, all the steps run.
+# Optional `since` is the commit the preview was last applied at (the factory passes it when it redeploys over a live
+# preview). When every file changed since then is under src/ui/ and the preview is still up, only decide, current and
+# publish run. In every other case, an empty `since` included, all the jobs run.
 #
-#   environment = dev | staging   envs/<environment>.tfvars, GitHub environment of the same name
-#   environment = j<NNN>          one factory job's ephemeral preview: envs/ephemeral.tfvars,
-#                                 GitHub environment "preview", dispatched on the job's branch
-#
-# Terraform runs in HCP Terraform, workspace <repository>-<environment> in project <repository>.
-# HCP holds the Azure credentials (dynamic provider credentials), so Terraform needs only:
-#   TF_API_TOKEN                  secret, an HCP team token scoped to this repository's project
-#   TF_CLOUD_ORGANIZATION         variable, the HCP organization
-#
-# Everything else here - the image build, the schema, the front end upload - talks to Azure
-# directly, over OIDC. Three variables per GitHub environment - ids, not secrets - and no passwords:
+# Repository variables the locked workflow reads: see its header. This file's own sign-in is OIDC, from three variables
+# of the GitHub environment "preview" - ids, not secrets:
 #   AZURE_CLIENT_ID         app registration with a federated credential for
-#                           repo:<owner>/<repository>:environment:<GitHub environment>
+#                           repo:<owner>/<repository>:environment:preview
 #   AZURE_TENANT_ID
 #   AZURE_SUBSCRIPTION_ID
 # That app registration needs AcrPush and, for the schema step, Key Vault Secrets User and the
-# database firewall rights. Role assignments are made by Terraform in HCP, not by it.
+# database firewall rights.
 
 name: deploy
 
@@ -46,11 +44,11 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: dev, staging, or j<NNN> for a factory job's ephemeral preview
+        description: j<NNN>, a factory job's ephemeral preview
         type: string
-        default: dev
+        required: true
       since:
-        description: the commit this environment was last applied at; enables the front-end-only path
+        description: the commit this preview was last applied at; enables the front-end-only path
         type: string
         required: false
         default: ''
@@ -60,32 +58,29 @@ permissions:
   contents: read
 
 concurrency:
-  # One apply per environment at a time. HCP locks the workspace too; this keeps the queue here.
+  # One apply or destroy (destroy.yml) per preview at a time. The state's lock would refuse a second; this queues it.
   group: deploy-${{ inputs.environment }}
   cancel-in-progress: false
 
 env:
   TF_ENV: ${{ inputs.environment }}
-  TF_VARS: ${{ startsWith(inputs.environment, 'j') && 'ephemeral' || inputs.environment }}
   IMAGE_TAG: ${{ github.sha }}
-  TF_CLOUD_ORGANIZATION: ${{ vars.TF_CLOUD_ORGANIZATION }}
-  TF_CLOUD_PROJECT: ${{ github.event.repository.name }}
-  TF_WORKSPACE: ${{ github.event.repository.name }}-${{ inputs.environment }}
-  TF_TOKEN_app_terraform_io: ${{ secrets.TF_API_TOKEN }}
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
-  deploy:
+  decide:
     runs-on: ubuntu-latest
-    environment: ${{ startsWith(inputs.environment, 'j') && 'preview' || inputs.environment }}
-    defaults:
-      run:
-        shell: bash
-
+    outputs:
+      hosting: ${{ steps.decide.outputs.hosting }}
+      front_end_only: ${{ steps.decide.outputs.front_end_only }}
     steps:
-      - name: refuse anything but dev, staging or a job preview
+      - name: refuse anything but a job preview
         run: |
-          if ! [[ "$TF_ENV" =~ ^(dev|staging|j[0-9]{1,7})$ ]]; then
-            echo "::error::environment must be dev, staging or j<NNN>; got '$TF_ENV'"
+          if ! [[ "$TF_ENV" =~ ^j[0-9]{1,7}$ ]]; then
+            echo "::error::environment must be j<NNN>; got '$TF_ENV'"
             exit 1
           fi
 
@@ -94,40 +89,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: azure/login@v2
-        with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
-
-      - uses: hashicorp/setup-terraform@v3
-        with:
-          terraform_version: 1.13.4
-          terraform_wrapper: false
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '10.x'
-
-      # Retried when the provider registry times out; a config error still fails at once.
-      - name: terraform init
-        working-directory: IaC
-        run: bash ../.github/scripts/terraform-init.sh
-
-      # The front-end-only path. Each step it skips is guarded on FRONT_END_ONLY != 'true', so if this
-      # step never set it the full path runs. The publish steps read their tokens from terraform
-      # output, which needs only the init above, and they do not use Azure sign-in at all. The key is
-      # the check that the environment has been applied: a fresh preview has no outputs to publish with.
       - name: decide the deploy path
-        working-directory: IaC
+        id: decide
         env:
           SINCE: ${{ inputs.since }}
         run: |
-          hosting=$(sed -nE 's/^[[:space:]]*hosting[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' "envs/${TF_VARS}.tfvars" | tail -1)
-          echo "HOSTING=${hosting:-containerapps}" >> "$GITHUB_ENV"
-          key=react_api_key
-          [ -f ../src/ui/react/package.json ] || key=blazor_web_api_key
-          answer=$(bash ../.github/scripts/front-end-only.sh "$SINCE" || true)
+          hosting=$(sed -nE 's/^[[:space:]]*hosting[[:space:]]*=[[:space:]]*"([^"]*)".*/\1/p' IaC/envs/ephemeral.tfvars | tail -1)
+          answer=$(bash .github/scripts/front-end-only.sh "$SINCE" || true)
           front_end_only=false
           if [ -z "$SINCE" ]; then
             reason="no since input"
@@ -135,52 +103,60 @@ jobs:
             reason="appservice-free: the UI ships inside the API's zip"
           elif [ "$answer" != "true" ]; then
             reason="since '$SINCE' is not a commit here, or files changed outside src/ui/"
-          elif [ -z "$(terraform output -raw "$key" 2>/dev/null || true)" ]; then
-            reason="only src/ui/ changed since '$SINCE', but terraform output $key is empty"
           else
             front_end_only=true
-            reason="only src/ui/ changed since '$SINCE', and terraform output $key exists"
+            reason="only src/ui/ changed since '$SINCE'; a full deploy if the preview is not up"
           fi
-          echo "FRONT_END_ONLY=$front_end_only" >> "$GITHUB_ENV"
-          echo "- FRONT_END_ONLY=$front_end_only: $reason" >> "$GITHUB_STEP_SUMMARY"
+          echo "hosting=${hosting:-containerapps}" >> "$GITHUB_OUTPUT"
+          echo "front_end_only=$front_end_only" >> "$GITHUB_OUTPUT"
+          echo "- front_end_only=$front_end_only: $reason" >> "$GITHUB_STEP_SUMMARY"
 
-      # Runs queued through HCP's API - a teardown, and the workspace's auto-destroy timer - get no
-      # -var flags, only the configuration the last apply uploaded. This file goes up with every
-      # apply below, so those runs see this environment's variables too; without it a destroy fails
-      # on "project_name is not set" and the preview is never torn down. Gitignored, never committed.
-      # dev.tfvars and staging.tfvars set environment themselves, and Terraform refuses a variable
-      # set twice in one file, so that line is dropped before the real one is appended.
-      - name: record this environment's variables for API-queued runs
-        working-directory: IaC
-        run: |
-          { grep -vE '^[[:space:]]*environment[[:space:]]*=' "envs/${TF_VARS}.tfvars"; echo; echo "environment = \"${TF_ENV}\""; } > zz-env.auto.tfvars
+  current:
+    needs: decide
+    if: needs.decide.outputs.front_end_only == 'true'
+    uses: kamabery/ai-factory/.github/workflows/preview-terraform.yml@main
+    with:
+      action: outputs
+      environment: ${{ inputs.environment }}
 
-      # The registry and the database first, on their own. The images cannot be built before the
-      # registry exists and the schema cannot be applied before the database does - but the
-      # container apps must not be created until there is an image for them to pull. -target is the
-      # right tool for exactly this ordering problem and for nothing else.
-      - name: terraform apply (registry and database)
-        if: env.FRONT_END_ONLY != 'true'
-        working-directory: IaC
-        run: |
-          terraform apply -auto-approve \
-            -var-file="envs/${TF_VARS}.tfvars" \
-            -var="environment=${TF_ENV}" \
-            -target=azurerm_container_registry.main \
-            -target=azurerm_linux_web_app.api \
-            -target=module.database \
-            -target=azurerm_role_assignment.kv_secrets_deployer
-          bash ../.github/scripts/wait-for-outputs.sh
+  # Skipped only when `current` found a front end's address: the preview is up, and publishing it is all there is to do.
+  registry:
+    needs: [decide, current]
+    if: >-
+      !cancelled() && needs.decide.result == 'success' && needs.current.result != 'failure' &&
+      !contains(needs.current.outputs.outputs, '"react_url"') && !contains(needs.current.outputs.outputs, '"blazor_web_url"')
+    uses: kamabery/ai-factory/.github/workflows/preview-terraform.yml@main
+    with:
+      action: registry
+      environment: ${{ inputs.environment }}
 
-      # One read: an `echo "X=$(terraform output ...)"` cannot fail the step, so a failed read became an
-      # empty value that failed three steps later. An empty required output fails here instead.
+  build:
+    needs: [decide, registry]
+    if: ${{ !cancelled() && needs.registry.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: preview
+    env:
+      HOSTING: ${{ needs.decide.outputs.hosting }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      # One place, so that an empty required output fails here rather than three steps later.
       - name: read outputs
-        if: env.FRONT_END_ONLY != 'true'
-        working-directory: IaC
+        env:
+          OUTPUTS: ${{ needs.registry.outputs.outputs }}
         run: |
           set -euo pipefail
-          terraform output -json > "$RUNNER_TEMP/outputs.json"
-          out() { jq -r --arg k "$1" '.[$k].value // empty' "$RUNNER_TEMP/outputs.json"; }
+          out() { jq -r --arg k "$1" '.[$k].value // empty' <<< "$OUTPUTS"; }
           if [ "$HOSTING" = "appservice-free" ]; then required=web_app_name; else required=acr_name; fi
           for k in $required resource_group_name key_vault_name database_provider appdb_connection_secret_name; do
             [ -n "$(out "$k")" ] || { echo "::error::terraform output $k is empty"; exit 1; }
@@ -201,7 +177,7 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: build and push images
-        if: env.FRONT_END_ONLY != 'true' && env.HOSTING != 'appservice-free'
+        if: env.HOSTING != 'appservice-free'
         run: |
           set -euo pipefail
           api_project=$(ls -d src/*.api | head -1)
@@ -222,10 +198,9 @@ jobs:
 
       # The runner is not an Azure resource, so the database's AllowAzureServices rule does not
       # cover it. Opened here and closed unconditionally at the end - leaving it open would hand
-      # every future workflow run a standing hole. A front-end-only deploy never opens it, so
-      # RUNNER_IP stays empty and the close at the end skips itself.
+      # every future workflow run a standing hole.
       - name: open the database firewall for this runner
-        if: env.FRONT_END_ONLY != 'true' && env.DB_PROVIDER != 'sqlite' && env.DB_PROVIDER != 'none'
+        if: env.DB_PROVIDER != 'sqlite' && env.DB_PROVIDER != 'none'
         run: |
           set -euo pipefail
           runner_ip=$(curl -fsS https://api.ipify.org)
@@ -242,22 +217,21 @@ jobs:
           esac
 
       # Sign in again. GitHub's OIDC token lives five minutes, and az presents it again whenever it
-      # needs a token for a new resource - Key Vault here, Storage for the SQLite seed. The registry
-      # and database apply above takes longer than that, so without this the schema step fails with
+      # needs a token for a new resource - Key Vault here, Storage for the SQLite seed. Building the
+      # images takes longer than that, so without this the schema step fails with
       # AADSTS700024 ("Client assertion is not within its valid time range").
-      - if: env.FRONT_END_ONLY != 'true'
-        uses: azure/login@v2
+      - uses: azure/login@v2
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       # A preview on the factory's shared server gets a login of its own, so it cannot reach another
-      # preview's database. This is here, not in Terraform, because HCP's runners sit outside Azure and
-      # the firewall keeps them out; this runner has just been let in. A destroy runs in HCP and cannot
-      # drop the role either, so each deploy drops the ones whose databases have gone.
+      # preview's database. This is here, not in Terraform, because the firewall keeps Terraform's
+      # runner out; this runner has just been let in. A destroy cannot drop the role either, so each
+      # deploy drops the ones whose databases have gone.
       - name: create the preview's database login
-        if: env.FRONT_END_ONLY != 'true' && env.DB_ROLE != ''
+        if: env.DB_ROLE != ''
         run: |
           set -euo pipefail
           admin_pw=$(az keyvault secret show --vault-name "$KV_NAME" --name postgres-admin-password --query value -o tsv)
@@ -299,7 +273,7 @@ jobs:
       # replaces InitializeDatabaseAsync.
       # dbProvider none has no schema: its table is made by the IaC (modules/database-none).
       - name: apply the schema
-        if: env.FRONT_END_ONLY != 'true' && env.DB_PROVIDER != 'sqlite' && env.DB_PROVIDER != 'none'
+        if: env.DB_PROVIDER != 'sqlite' && env.DB_PROVIDER != 'none'
         run: |
           set -euo pipefail
           dotnet tool install --global dotnet-ef --version "10.*" \
@@ -328,7 +302,7 @@ jobs:
       # keeps shared keys on for the Container Apps mount, and the deployer has no file-share data role
       # (`--auth-mode login` failed on the first SQLite preview, factory J-003).
       - name: seed the SQLite file if the share is empty
-        if: env.FRONT_END_ONLY != 'true' && env.DB_PROVIDER == 'sqlite'
+        if: env.DB_PROVIDER == 'sqlite'
         run: |
           set -euo pipefail
           exists=$(az storage file exists --account-name "$DB_STORAGE" --share-name data \
@@ -348,52 +322,83 @@ jobs:
           az storage file upload --account-name "$DB_STORAGE" --share-name data \
             --source "$PWD/app.db" --path app.db --auth-mode key
 
-      - name: terraform apply
-        if: env.FRONT_END_ONLY != 'true'
-        working-directory: IaC
+      - name: close the database firewall
+        if: always() && env.DB_PROVIDER != 'sqlite' && env.DB_PROVIDER != 'none' && env.RUNNER_IP != ''
         run: |
-          terraform apply -auto-approve \
-            -var-file="envs/${TF_VARS}.tfvars" \
-            -var="environment=${TF_ENV}" \
-            -var="image_tag=${IMAGE_TAG}"
-          bash ../.github/scripts/wait-for-outputs.sh
+          case "$DB_PROVIDER" in
+            postgres)
+              az postgres flexible-server firewall-rule delete --yes \
+                --resource-group "$DB_SERVER_RG" --server-name "$DB_SERVER" --name "gha-$TF_ENV" || true ;;
+            sqlserver)
+              az sql server firewall-rule delete \
+                --resource-group "$DB_SERVER_RG" --server "$DB_SERVER" --name "gha-$TF_ENV" || true ;;
+          esac
 
-      # The Blazor WebAssembly host is genuinely cross-origin, and its Static Web App's hostname
-      # does not exist until the apply above has run. containerapp.api.tf is part of the base
-      # scaffold and cannot reference a resource declared in an add-on file, so this second pass is
-      # what puts the origin into the API's Cors:AllowedOrigins. Without it the page loads and every
-      # request fails in the browser while the API logs healthy 200s.
-      - name: terraform apply (Blazor CORS origin)
-        if: env.FRONT_END_ONLY != 'true' && env.HOSTING != 'appservice-free'
-        working-directory: IaC
+  apply:
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    uses: kamabery/ai-factory/.github/workflows/preview-terraform.yml@main
+    with:
+      action: apply
+      environment: ${{ inputs.environment }}
+      image_tag: ${{ github.sha }}
+
+  publish:
+    needs: [decide, current, registry, apply]
+    if: >-
+      !cancelled() && (needs.apply.result == 'success' ||
+      (needs.registry.result == 'skipped' && needs.current.result == 'success'))
+    runs-on: ubuntu-latest
+    environment: preview
+    env:
+      HOSTING: ${{ needs.decide.outputs.hosting }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: read outputs
+        env:
+          OUTPUTS: ${{ needs.apply.outputs.outputs || needs.current.outputs.outputs }}
         run: |
           set -euo pipefail
-          blazor_url=$(terraform output -raw blazor_web_url 2>/dev/null || true)
-          if [ -z "$blazor_url" ]; then
-            echo "No Blazor WebAssembly front end in this project; nothing to allow."
-            exit 0
-          fi
-          terraform apply -auto-approve \
-            -var-file="envs/${TF_VARS}.tfvars" \
-            -var="environment=${TF_ENV}" \
-            -var="image_tag=${IMAGE_TAG}" \
-            -var="cors_allowed_origins=[\"${blazor_url}\"]"
-          bash ../.github/scripts/wait-for-outputs.sh
+          out() { jq -r --arg k "$1" '.[$k].value // empty' <<< "$OUTPUTS"; }
+          [ -n "$(out resource_group_name)" ] || { echo "::error::terraform output resource_group_name is empty"; exit 1; }
+          {
+            echo "RG_NAME=$(out resource_group_name)"
+            echo "API_URL=$(out api_url)"
+            echo "WEB_APP_NAME=$(out web_app_name)"
+            echo "FUNCTION_APP_NAME=$(out function_app_name)"
+          } >> "$GITHUB_ENV"
+          {
+            echo "### ${GITHUB_REPOSITORY#*/}-${TF_ENV}"
+            for name in react_url blazor_web_url api_url; do
+              url=$(out "$name")
+              if [ -n "$url" ]; then echo "- ${name}: ${url}"; fi
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
       # The app-completed consumer. Flex Consumption runs code rather than an image, so this is a
       # zip of the published worker rather than an `az acr build`, and it has to follow the apply
       # that creates the function app.
       - name: publish the Functions consumer
-        if: env.FRONT_END_ONLY != 'true' && hashFiles('src/*.events.functions/*.csproj') != ''
-        working-directory: IaC
+        if: needs.apply.result == 'success' && hashFiles('src/*.events.functions/*.csproj') != ''
         run: |
           set -euo pipefail
-          functions_project=$(ls -d ../src/*.events.functions | head -1)
+          functions_project=$(ls -d src/*.events.functions | head -1)
           dotnet publish "$functions_project" -c Release -o "$RUNNER_TEMP/functions"
           (cd "$RUNNER_TEMP/functions" && zip -qr "$RUNNER_TEMP/functions.zip" .)
           az functionapp deployment source config-zip \
             --resource-group "$RG_NAME" \
-            --name "$(terraform output -raw function_app_name)" \
+            --name "$FUNCTION_APP_NAME" \
             --src "$RUNNER_TEMP/functions.zip"
 
       - uses: actions/setup-node@v4
@@ -402,14 +407,18 @@ jobs:
 
       - name: publish the React front end
         if: hashFiles('src/ui/react/package.json') != '' && env.HOSTING != 'appservice-free'
-        working-directory: IaC
         run: |
           set -euo pipefail
-          npm --prefix ../src/ui/react ci
-          npm --prefix ../src/ui/react run build
+          npm --prefix src/ui/react ci
+          npm --prefix src/ui/react run build
           npm install -g @azure/static-web-apps-cli
-          swa deploy ../src/ui/react/dist \
-            --deployment-token "$(terraform output -raw react_api_key)" \
+          # The token is a secret, so the locked workflow does not publish it: this identity reads it from the app.
+          app=$(az staticwebapp list --resource-group "$RG_NAME" --query "[?ends_with(name, '-react-$TF_ENV')].name | [0]" -o tsv)
+          [ -n "$app" ] || { echo "::error::no Static Web App named *-react-$TF_ENV in $RG_NAME"; exit 1; }
+          token=$(az staticwebapp secrets list --resource-group "$RG_NAME" --name "$app" --query properties.apiKey -o tsv)
+          echo "::add-mask::$token"
+          swa deploy src/ui/react/dist \
+            --deployment-token "$token" \
             --env production
 
       # ApiBaseAddress is a static file the browser fetches, not configuration the platform can
@@ -417,26 +426,26 @@ jobs:
       # that makes the deployed WebAssembly host talk to the deployed API.
       - name: publish the Blazor WebAssembly front end
         if: hashFiles('src/ui/blazor/*.Blazor.Maui.Web/*.csproj') != '' && env.HOSTING != 'appservice-free'
-        working-directory: IaC
         run: |
           set -euo pipefail
-          api_url=$(terraform output -raw api_url)
-          host_project=$(ls -d ../src/ui/blazor/*.Blazor.Maui.Web | head -1)
+          host_project=$(ls -d src/ui/blazor/*.Blazor.Maui.Web | head -1)
 
           tmp=$(mktemp)
-          jq --arg url "$api_url" '.ApiBaseAddress = $url' \
+          jq --arg url "$API_URL" '.ApiBaseAddress = $url' \
             "${host_project}/wwwroot/appsettings.json" > "$tmp"
           mv "$tmp" "${host_project}/wwwroot/appsettings.json"
 
           dotnet publish "$host_project" -c Release -o "$RUNNER_TEMP/blazor"
           npm install -g @azure/static-web-apps-cli
+          # The token is a secret, so the locked workflow does not publish it: this identity reads it from the app.
+          app=$(az staticwebapp list --resource-group "$RG_NAME" --query "[?ends_with(name, '-blazor-$TF_ENV')].name | [0]" -o tsv)
+          [ -n "$app" ] || { echo "::error::no Static Web App named *-blazor-$TF_ENV in $RG_NAME"; exit 1; }
+          token=$(az staticwebapp secrets list --resource-group "$RG_NAME" --name "$app" --query properties.apiKey -o tsv)
+          echo "::add-mask::$token"
           swa deploy "$RUNNER_TEMP/blazor/wwwroot" \
-            --deployment-token "$(terraform output -raw blazor_web_api_key)" \
+            --deployment-token "$token" \
             --env production
 
-      # appservice-free: code, not an image. The UI is built into the API's wwwroot, where SpaHostingConfigurator serves
-      # it on the same origin, so there is no Static Web App, no CORS and no ApiBaseAddress but the app's own address.
-      # Then the cold start is waited out (35-45 s on F1), so the factory's smoke meets a warm app.
       # Sign in again: the full apply outlives GitHub's five-minute OIDC token, and with dbProvider none nothing has
       # asked az for a token since (AADSTS700024, as the schema step once hit).
       - if: env.HOSTING == 'appservice-free'
@@ -446,12 +455,15 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
+      # appservice-free: code, not an image. The UI is built into the API's wwwroot, where SpaHostingConfigurator serves
+      # it on the same origin, so there is no Static Web App, no CORS and no ApiBaseAddress but the app's own address.
+      # Then the cold start is waited out (35-45 s on F1), so the factory's smoke meets a warm app.
       - name: publish the API to App Service
         if: env.HOSTING == 'appservice-free'
         run: |
           set -euo pipefail
           api_project=$(ls -d src/*.api | head -1)
-          api_url=$(terraform -chdir=IaC output -raw api_url)
+          api_url="$API_URL"
           out="$RUNNER_TEMP/api"
           dotnet publish "$api_project" -c Release -r linux-x64 --self-contained false -o "$out"
           mkdir -p "$out/wwwroot"
@@ -480,28 +492,3 @@ jobs:
           done
           echo "::error::$api_url/alive did not answer after the deploy"
           exit 1
-
-      - name: close the database firewall
-        if: always() && env.DB_PROVIDER != 'sqlite' && env.DB_PROVIDER != 'none' && env.RUNNER_IP != ''
-        run: |
-          case "$DB_PROVIDER" in
-            postgres)
-              az postgres flexible-server firewall-rule delete --yes \
-                --resource-group "$DB_SERVER_RG" --server-name "$DB_SERVER" --name "gha-$TF_ENV" || true ;;
-            sqlserver)
-              az sql server firewall-rule delete \
-                --resource-group "$DB_SERVER_RG" --server "$DB_SERVER" --name "gha-$TF_ENV" || true ;;
-          esac
-
-      # Where it landed. The factory reads the same outputs from HCP; this is for a person looking
-      # at the run.
-      - name: summary
-        working-directory: IaC
-        run: |
-          {
-            echo "### ${TF_WORKSPACE}"
-            for name in react_url blazor_web_url api_url; do
-              url=$(terraform output -raw "$name" 2>/dev/null || true)
-              [ -n "$url" ] && echo "- ${name}: ${url}"
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
