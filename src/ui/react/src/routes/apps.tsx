@@ -3,13 +3,19 @@ import { useLiveQuery } from '@tanstack/react-db'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
 import { useLowStockFilter } from '@/components/apps/low-stock-filter'
+import { parseAppsSearch } from '@/components/registered-apps/apps-search'
 import { AppsByFlag } from '@/components/registered-apps/home-redirect'
 import { RegisteredAppsList } from '@/components/registered-apps/registered-apps-list'
 import { appsCollection } from '@/db/collections'
 import { setDensity, useDensity, type Density } from '@/store/preferences'
 import type { App } from '@/lib/api'
 
+/**
+ * `?q=<filter>&page=<n>` (J-054) belong to the registered list; both are optional, so a bare `/apps` is valid, and the
+ * sample list (`apps-list` off) never reads them.
+ */
 export const Route = createFileRoute('/apps')({
+  validateSearch: parseAppsSearch,
   component: Apps,
 })
 

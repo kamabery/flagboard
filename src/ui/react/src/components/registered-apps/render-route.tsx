@@ -5,14 +5,18 @@ import { RouterProvider, createMemoryHistory, createRouter } from '@tanstack/rea
 import { render } from '@testing-library/react'
 import { routeTree } from '@/routeTree.gen'
 
+const flag = (on: boolean) => ({ variants: { on: true, off: false }, defaultVariant: on ? 'on' : 'off', disabled: false })
+
 /**
  * Test support (J-051): the real route tree at `path`, with `apps-list` at `on` through an InMemoryProvider, as
- * low-stock-filter.test.tsx sets its flag. Returns the router, so a test can read where it ended up.
+ * low-stock-filter.test.tsx sets its flag. `flags` sets any other flag a test needs (J-054: `flag-grid`); the rest are
+ * off. Returns the router, so a test can read where it ended up.
  */
-export async function renderRoute(path: string, on: boolean) {
+export async function renderRoute(path: string, on: boolean, flags: Record<string, boolean> = {}) {
   await OpenFeature.setProviderAndWait(
     new InMemoryProvider({
-      'apps-list': { variants: { on: true, off: false }, defaultVariant: on ? 'on' : 'off', disabled: false },
+      'apps-list': flag(on),
+      ...Object.fromEntries(Object.entries(flags).map(([key, value]) => [key, flag(value)])),
     }),
   )
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })

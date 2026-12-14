@@ -1,14 +1,18 @@
-import { Link } from '@tanstack/react-router'
+import { useState } from 'react'
+import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardTitle } from '@/components/ui/card'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, Tbody, Td, Th, Thead, Tr } from '@/components/ui/table'
 import { registeredAppsQueryKey } from '@/db/collections'
 import { fetchRegisteredApps, type RegisteredApp } from '@/lib/api'
 import { signIn, useAuth } from '@/lib/auth'
+import { appsSearch, filterByName, pageOf, parseAppsSearch, type AppsSearch } from './apps-search'
 import { formatExact, formatRelative } from './time-format'
 
 /** What the list says with no app registered: where an app is registered, since it cannot be done here. */
@@ -45,6 +49,22 @@ export function RegisteredAppsList({ load = fetchRegisteredApps, now = () => new
     enabled: !signedOut,
   })
 
+  // J-054: the filter and page live in the URL (`?q=…&page=…`). The box keeps its own text so typing never waits on
+  // the router; each change writes `q` and drops `page`, so a new filter starts on page 1.
+  const search = parseAppsSearch(useSearch({ strict: false }))
+  const navigate = useNavigate()
+  const [text, setText] = useState(search.q ?? '')
+
+  function filterBy(next: string) {
+    setText(next)
+    void navigate({ to: '/apps', search: appsSearch(next, 1), replace: true })
+  }
+
+  const matches = apps.isSuccess ? filterByName(apps.data, text) : []
+  const shown = pageOf(matches, search.page)
+  // What an app link carries, so the grid's "Apps" crumb comes back here: the page actually shown, not a bad one.
+  const back = appsSearch(text, shown.page)
+
   return (
     <div className="space-y-6">
       <div>
@@ -68,37 +88,80 @@ export function RegisteredAppsList({ load = fetchRegisteredApps, now = () => new
           {noAppsMessage}
         </p>
       ) : (
-        <section aria-label="Registered apps" aria-busy={apps.isPending}>
-          <Table caption="Registered apps">
-            <Thead>
-              <Tr>
-                <Th>App</Th>
-                <Th>Flags</Th>
-                <Th>Environments</Th>
-                <Th>Last change</Th>
-              </Tr>
-            </Thead>
-            <Tbody>
-              {apps.isSuccess
-                ? apps.data.map((app) => <AppRow key={app.name} app={app} now={now()} />)
-                : [0, 1, 2].map((row) => (
-                    <Tr key={row}>
-                      {[0, 1, 2, 3].map((cell) => (
-                        <Td key={cell}>
-                          <Skeleton className="h-4 w-full" />
-                        </Td>
+        <section aria-label="Registered apps" aria-busy={apps.isPending} className="space-y-4">
+          <Field className="max-w-xs">
+            <FieldLabel>Filter by name</FieldLabel>
+            <Input type="search" value={text} onChange={(event) => filterBy(event.target.value)} />
+          </Field>
+
+          {apps.isSuccess && matches.length === 0 ? (
+            <div className="space-y-3">
+              {/* `text` is rendered as text by React, never as markup. */}
+              <p data-testid="no-match" className="text-sm text-content-muted">
+                No apps match "{text}".
+              </p>
+              <Button variant="secondary" size="sm" onClick={() => filterBy('')}>
+                Clear filter
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Table caption="Registered apps">
+                <Thead>
+                  <Tr>
+                    <Th>App</Th>
+                    <Th>Flags</Th>
+                    <Th>Environments</Th>
+                    <Th>Last change</Th>
+                  </Tr>
+                </Thead>
+                <Tbody>
+                  {apps.isSuccess
+                    ? shown.rows.map((app) => <AppRow key={app.name} app={app} now={now()} back={back} />)
+                    : [0, 1, 2].map((row) => (
+                        <Tr key={row}>
+                          {[0, 1, 2, 3].map((cell) => (
+                            <Td key={cell}>
+                              <Skeleton className="h-4 w-full" />
+                            </Td>
+                          ))}
+                        </Tr>
                       ))}
-                    </Tr>
-                  ))}
-            </Tbody>
-          </Table>
+                </Tbody>
+              </Table>
+
+              {shown.pages > 1 && (
+                <nav aria-label="Pages" className="flex items-center justify-center gap-3">
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={shown.page === 1}
+                    onClick={() => void navigate({ to: '/apps', search: appsSearch(text, shown.page - 1) })}
+                  >
+                    Prev
+                  </Button>
+                  <span className="text-sm text-content-muted tabular-nums">
+                    Page {shown.page} of {shown.pages}
+                  </span>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    disabled={shown.page === shown.pages}
+                    onClick={() => void navigate({ to: '/apps', search: appsSearch(text, shown.page + 1) })}
+                  >
+                    Next
+                  </Button>
+                </nav>
+              )}
+            </>
+          )}
         </section>
       )}
     </div>
   )
 }
 
-function AppRow({ app, now }: { app: RegisteredApp; now: Date }) {
+function AppRow({ app, now, back }: { app: RegisteredApp; now: Date; back: AppsSearch }) {
   const empty = app.flagCount === 0
   // An app with no flags has nothing to have changed, whatever its audit table holds.
   const lastChange = empty ? null : app.lastChange
@@ -109,6 +172,7 @@ function AppRow({ app, now }: { app: RegisteredApp; now: Date }) {
         <Link
           to="/apps/$name"
           params={{ name: app.name }}
+          search={back}
           className="rounded-control font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           {app.name}

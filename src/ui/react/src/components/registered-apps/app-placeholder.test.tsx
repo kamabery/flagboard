@@ -17,6 +17,13 @@ describe('/apps/<name> by apps-list', () => {
     expect(screen.queryByText(/Page not found/)).toBeNull()
   })
 
+  it('J-054 AC11: the placeholder (flag-grid off) has no breadcrumb', async () => {
+    await renderRoute('/apps/checkout-api?q=check&page=2', true, { 'flag-grid': false })
+
+    expect(await screen.findByRole('heading', { level: 1, name: 'checkout-api' })).toBeTruthy()
+    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).toBeNull()
+  })
+
   it('off: the not-found page', async () => {
     await renderRoute('/apps/checkout-api', false)
 
