@@ -19,5 +19,12 @@
     "default": false,
     "owner": "Kurt",
     "created": "2026-12-08"
+  },
+  {
+    "key": "flag-toggle",
+    "description": "Toggling a flag on the grid (J-053): PUT /Apps/{name}/flags/{environment}/{key}, audited to <app>audit, and the grid's switches at /apps/<name> (prod asks first).",
+    "default": false,
+    "owner": "J-053",
+    "created": "2026-12-09"
   }
 ]

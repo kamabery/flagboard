@@ -1,39 +1,131 @@
+import { useState } from 'react'
 import { useBooleanFlagValue } from '@openfeature/react-sdk'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { Table, Tbody, Td, Th, Thead, Tr } from '@/components/ui/table'
-import { fetchAppFlags, type AppFlagGrid } from '@/lib/api'
+import {
+  FlagChangedError,
+  fetchAppFlags,
+  toggleAppFlag,
+  type AppFlagGrid,
+  type FlagState,
+  type FlagToggle,
+} from '@/lib/api'
 import { signIn, useAuth } from '@/lib/auth'
 
 type Load = (name: string, signal?: AbortSignal) => Promise<AppFlagGrid>
+type Toggle = (app: string, environment: string, key: string, body: FlagToggle) => Promise<FlagState>
+
+/** One cell's flip: the flag, the environment and the value it is turned to. */
+interface Flip {
+  key: string
+  environment: string
+  enabled: boolean
+}
+
+/** The environment whose flips are confirmed first. */
+const PROD = 'prod'
+
+const cellId = (key: string, environment: string) => `${key}\u0000${environment}`
 
 /**
  * The flag grid page for one app (docs/PRODUCT.md, feature 2), behind the `flag-grid` flag: off, there is no grid and
  * the API is not asked. With sign-in on, only a signed-in user sees it; anyone else is asked to sign in.
+ *
+ * With `flag-toggle` on (J-053), each cell with a row is a switch: a FlagAdmin (the grid's `canToggle`) flips it, at once
+ * outside prod and after a confirmation in prod. Off, the grid is read-only badges and the toggle is never called.
  */
-export function FlagGridPage({ name, load = fetchAppFlags }: { name: string; load?: Load }) {
+export function FlagGridPage({
+  name,
+  load = fetchAppFlags,
+  toggle = toggleAppFlag,
+}: {
+  name: string
+  load?: Load
+  toggle?: Toggle
+}) {
   const on = useBooleanFlagValue('flag-grid', false)
+  const toggleOn = useBooleanFlagValue('flag-toggle', false)
   const { enabled: signInOn, user } = useAuth()
   const mustSignIn = signInOn && !user
+  const queryClient = useQueryClient()
+  const queryKey = ['app-flags', name]
 
   const query = useQuery({
-    queryKey: ['app-flags', name],
+    queryKey,
     queryFn: ({ signal }) => load(name, signal),
     enabled: on && !mustSignIn,
   })
 
+  const [confirming, setConfirming] = useState<Flip | null>(null)
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set())
+  const [failure, setFailure] = useState<{ title: string; detail: string } | null>(null)
+
   if (!on) {
     return <p className="p-10 text-center text-content-muted">Page not found.</p>
+  }
+
+  const switches = toggleOn && query.isSuccess
+  const canToggle = switches && query.data.canToggle
+
+  async function write(flip: Flip) {
+    const id = cellId(flip.key, flip.environment)
+    if (busy.has(id)) return
+    setBusy((b) => new Set(b).add(id))
+    setFailure(null)
+    try {
+      const state = await toggle(name, flip.environment, flip.key, { enabled: flip.enabled, expected: !flip.enabled })
+      queryClient.setQueryData<AppFlagGrid>(queryKey, (grid) =>
+        grid && {
+          ...grid,
+          flags: grid.flags.map((f) =>
+            f.key === state.key ? { ...f, enabled: { ...f.enabled, [state.environment]: state.enabled } } : f,
+          ),
+        },
+      )
+    } catch (error) {
+      if (error instanceof FlagChangedError) {
+        setFailure({
+          title: `${flip.key} in ${flip.environment} changed since the grid loaded`,
+          detail: 'Nothing was written. The grid now shows its current value.',
+        })
+        void query.refetch()
+      } else {
+        setFailure({
+          title: `Could not turn ${flip.key} ${flip.enabled ? 'on' : 'off'} in ${flip.environment}`,
+          detail: error instanceof Error ? error.message : String(error),
+        })
+      }
+    } finally {
+      setBusy((b) => {
+        const next = new Set(b)
+        next.delete(id)
+        return next
+      })
+    }
+  }
+
+  function flip(next: Flip) {
+    if (!canToggle) return
+    if (next.environment === PROD) setConfirming(next)
+    else void write(next)
   }
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
-        <p className="mt-1 text-sm text-content-muted">Flags by environment, read-only</p>
+        <p className="mt-1 text-sm text-content-muted">
+          {canToggle ? 'Flags by environment' : 'Flags by environment, read-only'}
+        </p>
+        {switches && !canToggle && (
+          <p className="mt-1 text-sm text-content-muted">Read-only: toggling needs the FlagAdmin role</p>
+        )}
       </div>
 
       {mustSignIn ? (
@@ -45,7 +137,7 @@ export function FlagGridPage({ name, load = fetchAppFlags }: { name: string; loa
           </div>
         </Alert>
       ) : (
-        <section aria-label={`${name} flags`} aria-busy={query.isPending}>
+        <section aria-label={`${name} flags`} aria-busy={query.isPending} className="space-y-4">
           {query.isPending && (
             <div className="space-y-2">
               <Skeleton className="h-4 w-full" />
@@ -60,18 +152,54 @@ export function FlagGridPage({ name, load = fetchAppFlags }: { name: string; loa
             </Alert>
           )}
 
-          {query.isSuccess && <FlagGrid grid={query.data} />}
+          {failure && (
+            <Alert intent="danger" title={failure.title} onDismiss={() => setFailure(null)}>
+              {failure.detail}
+            </Alert>
+          )}
+
+          {query.isSuccess && (
+            <FlagGrid
+              grid={query.data}
+              toggling={switches ? { enabled: canToggle, busy, onFlip: flip } : undefined}
+            />
+          )}
         </section>
+      )}
+
+      {confirming && (
+        <ConfirmDialog
+          open
+          title={`Turn ${confirming.key} ${confirming.enabled ? 'on' : 'off'} in ${PROD}?`}
+          description={`This changes ${name} in production as soon as you confirm.`}
+          confirmLabel={confirming.enabled ? 'Turn on' : 'Turn off'}
+          destructive
+          onClose={() => setConfirming(null)}
+          onConfirm={() => {
+            const next = confirming
+            setConfirming(null)
+            void write(next)
+          }}
+        />
       )}
     </div>
   )
 }
 
+interface Toggling {
+  /** False for a caller without FlagAdmin: every switch is shown but disabled. */
+  enabled: boolean
+  /** Cells whose write is in flight; their switch is disabled until it lands, so it cannot be flipped twice. */
+  busy: ReadonlySet<string>
+  onFlip: (flip: Flip) => void
+}
+
 /**
  * One row per flag, one column per environment in the API's order. A cell reads On or Off in words, not colour alone,
- * and a flag with no row in an environment shows a distinct mark labelled "not registered", which is not Off.
+ * and a flag with no row in an environment shows a distinct mark labelled "not registered", which is not Off. With
+ * `toggling` (flag-toggle on), a cell with a row is a switch with On/Off beside it; a not-registered cell stays "—".
  */
-export function FlagGrid({ grid }: { grid: AppFlagGrid }) {
+export function FlagGrid({ grid, toggling }: { grid: AppFlagGrid; toggling?: Toggling }) {
   if (grid.flags.length === 0) {
     return <p className="text-sm text-content-muted">No flags registered for {grid.app} yet</p>
   }
@@ -99,7 +227,12 @@ export function FlagGrid({ grid }: { grid: AppFlagGrid }) {
             </Th>
             {grid.environments.map((environment) => (
               <Td key={environment} className="align-top whitespace-nowrap">
-                <Cell enabled={flag.enabled[environment] ?? null} />
+                <Cell
+                  flag={flag.key}
+                  environment={environment}
+                  enabled={flag.enabled[environment] ?? null}
+                  toggling={toggling}
+                />
               </Td>
             ))}
           </Tr>
@@ -109,12 +242,34 @@ export function FlagGrid({ grid }: { grid: AppFlagGrid }) {
   )
 }
 
-function Cell({ enabled }: { enabled: boolean | null }) {
+function Cell({
+  flag,
+  environment,
+  enabled,
+  toggling,
+}: {
+  flag: string
+  environment: string
+  enabled: boolean | null
+  toggling?: Toggling
+}) {
   if (enabled === null) {
     return (
       <span role="img" aria-label="not registered" title="not registered" className="text-content-disabled">
         —
       </span>
+    )
+  }
+
+  if (toggling) {
+    return (
+      <Switch
+        label={enabled ? 'On' : 'Off'}
+        aria-label={`${flag} in ${environment}`}
+        checked={enabled}
+        disabled={!toggling.enabled || toggling.busy.has(cellId(flag, environment))}
+        onChange={() => toggling.onFlip({ key: flag, environment, enabled: !enabled })}
+      />
     )
   }
 

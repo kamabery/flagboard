@@ -62,6 +62,9 @@
           "app": {
             "type": "string"
           },
+          "canToggle": {
+            "type": "boolean"
+          },
           "environments": {
             "items": {
               "type": "string"
@@ -78,7 +81,8 @@
         "required": [
           "app",
           "environments",
-          "flags"
+          "flags",
+          "canToggle"
         ],
         "type": "object"
       },
@@ -190,6 +194,44 @@
         },
         "required": [
           "count"
+        ],
+        "type": "object"
+      },
+      "FlagState": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "environment": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "app",
+          "environment",
+          "key",
+          "enabled"
+        ],
+        "type": "object"
+      },
+      "FlagToggle": {
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "expected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled",
+          "expected"
         ],
         "type": "object"
       },
@@ -508,6 +550,173 @@
         "summary": "One app\u0027s flags across environments, read-only",
         "tags": [
           "AppFlags"
+        ]
+      }
+    },
+    "/Apps/{name}/flags/{environment}/{key}": {
+      "put": {
+        "operationId": "ToggleAppFlag",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "environment",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*\u002Bjson": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagToggle"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagToggle"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagToggle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagState"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagState"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagState"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagState"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagState"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagState"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "503": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "Turn one app\u0027s flag on or off in one environment, audited",
+        "tags": [
+          "FlagToggle"
         ]
       }
     },
@@ -1011,6 +1220,9 @@
     },
     {
       "name": "ClientTelemetry"
+    },
+    {
+      "name": "FlagToggle"
     },
     {
       "name": "Flags"

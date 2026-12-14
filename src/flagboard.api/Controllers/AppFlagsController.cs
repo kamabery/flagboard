@@ -23,8 +23,12 @@ namespace flagboard.api.Controllers;
 public sealed partial class AppFlagsController(
     IFlagStoreTables store,
     IFeatureClient flags,
+    IConfiguration configuration,
     ILogger<AppFlagsController> logger) : ControllerBase
 {
+    /// <summary>The app role that may toggle a flag (J-053).</summary>
+    public const string AdminRole = "FlagAdmin";
+
     /// <summary>The environments that come first, in this order; any others follow alphabetically.</summary>
     private static readonly string[] KnownEnvironments = ["preview", "dev", "staging", "prod"];
 
@@ -39,7 +43,9 @@ public sealed partial class AppFlagsController(
     /// <param name="Environments">The table's distinct PartitionKeys: preview, dev, staging, prod (those present), then
     /// any others A-Z.</param>
     /// <param name="Flags">One per flag key (RowKey), A-Z.</param>
-    public record AppFlagGrid(string App, IReadOnlyList<string> Environments, IReadOnlyList<AppFlag> Flags);
+    /// <param name="CanToggle">Whether the grid offers its switches (J-053): <c>flag-toggle</c> is on and the caller holds
+    /// FlagAdmin, or sign-in is off. It only shapes the UI; the toggle's own role check is the gate.</param>
+    public record AppFlagGrid(string App, IReadOnlyList<string> Environments, IReadOnlyList<AppFlag> Flags, bool CanToggle);
 
     /// <param name="Key">The flag key: the row's RowKey.</param>
     /// <param name="Description">The first non-empty Description on any of the flag's rows, or null.</param>
@@ -49,6 +55,12 @@ public sealed partial class AppFlagsController(
 
     [GeneratedRegex("^[A-Za-z][A-Za-z0-9]{2,62}$")]
     private static partial Regex TableName();
+
+    /// <summary>Azure's table-name rule: 3 to 63 letters and digits, starting with a letter.</summary>
+    internal static bool IsTableName(string name) => TableName().IsMatch(name);
+
+    /// <summary>Sign-in is on when <c>Auth:Authority</c> is set, as <see cref="Startup.AuthConfigurator"/> decides.</summary>
+    internal static bool SignInOn(IConfiguration configuration) => !string.IsNullOrWhiteSpace(configuration["Auth:Authority"]);
 
     [HttpGet(Name = "GetAppFlags")]
     [Authorize]
@@ -69,7 +81,7 @@ public sealed partial class AppFlagsController(
         if (!await flags.GetBooleanValueAsync("flag-grid", false, FlagContext.For(User), cancellationToken: cancellationToken))
             return NotFound();
 
-        if (!TableName().IsMatch(name))
+        if (!IsTableName(name))
         {
             logger.AppNameRefused();
             return Problem(
@@ -102,7 +114,9 @@ public sealed partial class AppFlagsController(
             return Problem(detail: "The flag store could not be read.", statusCode: StatusCodes.Status503ServiceUnavailable);
         }
 
-        var grid = Build(name, rows);
+        var canToggle = await flags.GetBooleanValueAsync("flag-toggle", false, FlagContext.For(User), cancellationToken: cancellationToken)
+            && (!SignInOn(configuration) || User.IsInRole(AdminRole));
+        var grid = Build(name, rows) with { CanToggle = canToggle };
         logger.FlagGridRead(name, grid.Flags.Count, grid.Environments.Count);
         return Ok(grid);
     }
@@ -130,7 +144,7 @@ public sealed partial class AppFlagsController(
             })
             .ToList();
 
-        return new AppFlagGrid(app, environments, flags);
+        return new AppFlagGrid(app, environments, flags, CanToggle: false);
     }
 }
 

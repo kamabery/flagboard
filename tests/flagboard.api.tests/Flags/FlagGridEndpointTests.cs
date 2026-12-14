@@ -56,7 +56,8 @@ public sealed class FlagGridEndpointTests : IAsyncLifetime
     private static ManifestFlagProvider GridOn() => new(FlagManifest.Parse($$"""[{ "key": "{{Flag}}", "default": true }]"""));
 
     /// <summary>The API over <see cref="_store"/>, with flag-grid on unless <paramref name="flagOn"/> is false.</summary>
-    private WebApplicationFactory<Program> Host(bool flagOn = true, bool signIn = false, IFlagStoreTables? store = null) =>
+    private WebApplicationFactory<Program> Host(bool flagOn = true, bool signIn = false, IFlagStoreTables? store = null,
+        FeatureProvider? provider = null) =>
         _factory.WithWebHostBuilder(b =>
         {
             // Debug, so the read's own log line is visible as well as a miss's.
@@ -76,7 +77,7 @@ public sealed class FlagGridEndpointTests : IAsyncLifetime
                 if (flagOn)
                 {
                     services.RemoveAll<FeatureProvider>();
-                    services.AddSingleton<FeatureProvider>(GridOn());
+                    services.AddSingleton<FeatureProvider>(provider ?? GridOn());
                 }
 
                 if (signIn)
@@ -214,6 +215,35 @@ public sealed class FlagGridEndpointTests : IAsyncLifetime
         var response = await Host(signIn: false).CreateClient().GetAsync(Url);
 
         response.StatusCode.ShouldBe(HttpStatusCode.OK);
+    }
+
+    // J-053 AC7: CanToggle shapes the grid's switches; the PUT's own role check is the real gate.
+
+    private static ManifestFlagProvider GridAndToggleOn() =>
+        new(FlagManifest.Parse($$"""[{ "key": "{{Flag}}", "default": true }, { "key": "flag-toggle", "default": true }]"""));
+
+    [Theory]
+    [InlineData(true, "sub=user-1;http://schemas.microsoft.com/ws/2008/06/identity/claims/role=FlagAdmin", true)]
+    [InlineData(true, "sub=user-1;http://schemas.microsoft.com/ws/2008/06/identity/claims/role=Reader", false)]
+    [InlineData(false, null, true)]
+    public async Task J053_AC7_with_flag_toggle_on_CanToggle_is_FlagAdmin_or_sign_in_off(bool signIn, string? claims, bool canToggle)
+    {
+        Answer(_table, () => Pageable(Row("preview", "a", true)));
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url);
+        if (claims is not null) request.Headers.Add(ClaimsAuthHandler.ClaimsHeader, claims);
+
+        var response = await Host(signIn: signIn, provider: GridAndToggleOn()).CreateClient().SendAsync(request);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await response.Content.ReadFromJsonAsync<AppFlagsController.AppFlagGrid>())!.CanToggle.ShouldBe(canToggle);
+    }
+
+    [Fact]
+    public async Task J053_AC7_with_flag_toggle_off_CanToggle_is_false()
+    {
+        Answer(_table, () => Pageable(Row("preview", "a", true)));
+
+        (await GridAsync()).CanToggle.ShouldBeFalse();
     }
 
     [Fact]

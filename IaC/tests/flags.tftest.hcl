@@ -4,8 +4,8 @@
 #   terraform test -var-file=envs/ephemeral.tfvars
 #
 # Feature flags (docs/FLAGS.md): with no flags_table the API serves flags.json's defaults and Terraform adds nothing;
-# with one, the app identity may read the flag store account (every app's table and audit table, and the list of
-# tables), never write it, and the API is told where its own table is and which environment's rows are its own
+# with one, the app identity may read and write the flag store account (every app's table and audit table, and the
+# list of tables; J-053's toggle writes a flag row and its audit row), and the API is told where its own table is and which environment's rows are its own
 # (every j<NNN> preview reads "preview").
 
 mock_provider "azurerm" {
@@ -126,8 +126,8 @@ run "a_preview_reads_the_preview_rows_of_the_flag_table" {
     error_message = "The app identity needs one role assignment to read the flag table."
   }
   assert {
-    condition     = azurerm_role_assignment.flags_reader[0].role_definition_name == "Storage Table Data Reader"
-    error_message = "Read only, nothing broader than Reader: the API never writes flags here; Contributor is the Toggle feature's."
+    condition     = azurerm_role_assignment.flags_reader[0].role_definition_name == "Storage Table Data Contributor"
+    error_message = "Contributor (J-053): the API toggles flags and writes each app's audit rows; Contributor still lists and reads."
   }
   assert {
     condition     = azurerm_role_assignment.flags_reader[0].scope == "/subscriptions/s/resourceGroups/rg-shelf-flags/providers/Microsoft.Storage/storageAccounts/stshelfflags"
