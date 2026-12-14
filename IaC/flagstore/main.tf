@@ -12,6 +12,11 @@ resource "random_string" "suffix" {
   length  = 6
   upper   = false
   special = false
+
+  lifecycle {
+    # The value names the account. An import reads the other settings as their defaults, which would replace it.
+    ignore_changes = all
+  }
 }
 
 resource "azurerm_storage_account" "flags" {

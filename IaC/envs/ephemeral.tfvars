@@ -4,7 +4,7 @@ project_name = "flagboard"
 location = "westus2"
 
 # One factory job's preview. The workflow passes -var environment=j<NNN> (the job id), which names
-# the resource group and the HCP workspace after it; nothing here names an environment.
+# the resource group and the state file after it; nothing here names an environment.
 
 # Idle previews cost nothing to keep the API warm: scale to zero, and never past one replica.
 api_min_replicas = 0
@@ -15,8 +15,8 @@ include_events = false
 
 log_retention_days = 30
 
-# Tagged so a sweep can find a preview that outlived its job. HCP destroys the workspace on its
-# auto-destroy timer as well; this is the belt to that pair of braces.
+# Tagged so a sweep can find a preview that outlived its job. The factory's own sweep
+# destroys it after 24 hours.
 tags = {
   ephemeral = "true"
 }
@@ -32,4 +32,9 @@ entra_external_user_flow_id = "173cb019-685c-44dd-b747-771d254e0647"
 flags_table = {
   storage_account_id = "/subscriptions/168ea8ac-e788-469b-926d-7a09731ab37c/resourceGroups/rg-flagboard-flagstore/providers/Microsoft.Storage/storageAccounts/stflags0a5sdp"
   name               = "flagboard"
+}
+
+# App roles (docs/PRODUCT.md): the preview's QA user may toggle flags.
+auth_app_roles = {
+  FlagAdmin = { description = "Toggles flags.", qa_user = true }
 }

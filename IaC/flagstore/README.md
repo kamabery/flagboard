@@ -25,15 +25,14 @@ this root grants the writers.
 
 ## Apply
 
-State is in HCP Terraform, workspace `flagboard-flagstore` in flagboard's project. That project's variable set
-(`factory-azure`) holds the Azure credentials, so you need no Azure secret, only `terraform login`. The factory
-creates the project at flagboard's first preview deploy, so apply after that.
+State is in the factory's Terraform state account (ai-factory, `factory/infra/tfstate`), container `roots`. Only that
+account's admin can open it, so apply under that `az login`.
 
 ```powershell
 cd IaC/flagstore
 terraform test
-$env:TF_CLOUD_ORGANIZATION = "<HCP_ORG>"
-terraform init   # backend.tf names the workspace; the first init creates it
+$env:ARM_SUBSCRIPTION_ID = "<subscription id>"
+terraform init -backend-config="storage_account_name=<account>"   # factory/infra/tfstate's storage_account output
 terraform apply
 terraform output flags_table
 ```

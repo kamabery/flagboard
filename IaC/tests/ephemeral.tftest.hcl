@@ -1,4 +1,4 @@
-# Offline: every provider is mocked, so this plans without Azure or HCP.
+# Offline: every provider is mocked, so this plans without Azure.
 #
 #   terraform init -backend=false
 #   terraform test -var-file=envs/ephemeral.tfvars

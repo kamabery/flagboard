@@ -158,6 +158,11 @@ run "declares_each_app_role_and_assigns_its_members" {
 run "declares_no_roles_by_default" {
   command = plan
 
+  variables {
+    # envs/ephemeral.tfvars declares FlagAdmin.
+    auth_app_roles = {}
+  }
+
   assert {
     condition     = length(azuread_application.spa.app_role) == 0 && length(azuread_app_role_assignment.member) == 0 && length(azuread_app_role_assignment.qa) == 0
     error_message = "With no auth_app_roles there are no roles and no assignments."

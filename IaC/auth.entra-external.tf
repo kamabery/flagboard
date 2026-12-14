@@ -14,14 +14,19 @@
 #
 # Made once, by hand (see RESOURCE-MAP.md):
 #   - the External tenant itself, and a sign-in user flow in it (Terraform cannot create a tenant)
-#   - an app registration there that HCP signs in as, with Application.ReadWrite.All,
-#     User.ReadWrite.All and EventListener.ReadWrite.All, and a federated credential for HCP
-#   - TFC_AZURE_PROVIDER_AUTH_EXTERNAL / TFC_AZURE_RUN_CLIENT_ID_EXTERNAL on the variable set, which
-#     is what makes HCP hand this configuration the "EXTERNAL" credentials below
-#   - the entra_external_* ids below, in IaC/envs/<environment>.tfvars: not secrets, and one source
+#   - an app registration there that Terraform signs in as, with Application.ReadWrite.All,
+#     User.ReadWrite.All and EventListener.ReadWrite.All, and a federated credential for the locked
+#     workflow (.github/workflows/deploy.yml), which passes its client id as entra_external_client_id
+#   - the other entra_external_* ids below, in IaC/envs/<environment>.tfvars: not secrets, and one source
 
 variable "entra_external_tenant_id" {
   description = "The Entra External ID tenant's id."
+  type        = string
+  default     = null
+}
+
+variable "entra_external_client_id" {
+  description = "The app registration Terraform signs in to that tenant as. Set by the locked workflow; null for a developer's own `az login`."
   type        = string
   default     = null
 }
@@ -64,10 +69,7 @@ variable "auth_app_roles" {
   }
 }
 
-# var.tfc_azure_dynamic_credentials is declared in providers.tf.
 locals {
-  external_credentials = try(var.tfc_azure_dynamic_credentials.aliases["EXTERNAL"], null)
-
   auth_authority = "https://${coalesce(var.entra_external_subdomain, "unset")}.ciamlogin.com/${coalesce(var.entra_external_tenant_id, "unset")}/v2.0"
   auth_client_id = azuread_application.spa.client_id
   auth_scope     = "openid profile offline_access ${azuread_application.spa.client_id}/access"
@@ -93,17 +95,13 @@ locals {
 }
 
 provider "azuread" {
-  tenant_id            = var.entra_external_tenant_id
-  use_oidc             = true
-  client_id_file_path  = try(local.external_credentials.client_id_file_path, null)
-  oidc_token_file_path = try(local.external_credentials.oidc_token_file_path, null)
+  tenant_id = var.entra_external_tenant_id
+  client_id = var.entra_external_client_id
 }
 
 provider "msgraph" {
-  tenant_id            = var.entra_external_tenant_id
-  use_oidc             = true
-  client_id_file_path  = try(local.external_credentials.client_id_file_path, null)
-  oidc_token_file_path = try(local.external_credentials.oidc_token_file_path, null)
+  tenant_id = var.entra_external_tenant_id
+  client_id = var.entra_external_client_id
 }
 
 # The External tenant is required only for an apply; an offline test plans without it.
