@@ -37,24 +37,21 @@ resource group
 | **Front end to API** | A scaffold has one front end. React's Static Web App **links** the API container app as a backend, so the browser calls a same-origin `/api` — the same shape Vite's proxy gives in development. Blazor WebAssembly instead calls the API's own address cross-origin, which is also what it does in development, and is why it is the one client that needs CORS. Each deployed front end therefore reaches the API the same way it does locally. |
 | **Network** | Public endpoints with firewall rules. No VNet, no private endpoints, no private DNS. Cheap, fast to apply, and reachable from a laptop — which is what a scaffold should be. Moving to private networking is a real change, not a flag. |
 | **Identity** | One user-assigned managed identity, granted `AcrPull`, `Key Vault Secrets User`, `Azure Service Bus Data Owner` and, on the Functions storage account, `Storage Blob Data Owner`, and, when `flags_table` names a feature flag store, `Storage Table Data Reader` on that one table (`flags.tf`). Database credentials are generated here, stored in Key Vault, and referenced by the container apps by URI. No credential is an app setting. |
-| **State** | HCP Terraform. `backend.tf` is an empty `cloud {}` block; the organization, project and workspace come from `TF_CLOUD_ORGANIZATION`, `TF_CLOUD_PROJECT` and `TF_WORKSPACE`, so nothing about who runs it is baked into a scaffold. Runs execute in HCP with dynamic Azure credentials. A gitignored `backend_override.tf` with `backend "local" {}` gives local state for experiments. |
-| **Environments** | `envs/dev.tfvars` and `envs/staging.tfvars`, plus `envs/ephemeral.tfvars` for a factory job's preview (`environment = j<NNN>`, scale to zero, tagged `ephemeral`). One HCP workspace per environment, `<repository>-<environment>`. **No production**: `guards.tf` refuses `prod`, and nothing here deploys one. `RESOURCE-MAP.md` lists the Azure twin of every local resource; `aspire-addon infra check` enforces it and `infra adopt` brings an older scaffold's pack-owned infra files forward. |
-| **Deploying** | `.github/workflows/deploy.yml`, dispatch only. Merging to `main` deploys nothing; dev and staging are ready and wait for a person to run them. |
+| **State** | An Azure storage account, signed in to with Entra ID. `backend.tf` is an empty `backend "azurerm" {}` block; `terraform init` is told the account, container and key, so nothing about who runs it is baked into a scaffold. A gitignored `backend_override.tf` with `backend "local" {}` gives local state for experiments. |
+| **Environments** | `envs/dev.tfvars` and `envs/staging.tfvars`, plus `envs/ephemeral.tfvars` for a factory job's preview (`environment = j<NNN>`, scale to zero, tagged `ephemeral`). One state file per environment, `<repository>/<environment>.tfstate`. **No production**: `guards.tf` refuses `prod`, and nothing here deploys one. `RESOURCE-MAP.md` lists the Azure twin of every local resource; `aspire-addon infra check` enforces it and `infra adopt` brings an older scaffold's pack-owned infra files forward. |
+| **Deploying** | `.github/workflows/deploy.yml` and `destroy.yml`, dispatch only, for `j<NNN>` previews. Terraform runs only in the **locked workflow** they call, `kamabery/ai-factory/.github/workflows/preview-terraform.yml@main`: a job's branch can edit its own workflows, so the identity that can apply is one Azure lets sign in only from there. dev and staging have no workflow yet; a person applies them by hand. |
 | **Messaging** | Deployed, the events service publishes `AppCompletedV1` to Service Bus on every event store (`events_transport` defaults to `azureservicebus`), through its own outbox. The **only** consumer is an Azure Function on **Flex Consumption**: target-based scaling divides the queue length by `maxConcurrentCalls` in the project's `host.json`, up to `functions_max_instances`, and scales to zero when the queue is empty. The events service keeps `min_replicas = 1` for its projection daemon; the consumer does not inherit that. It reaches its storage and the namespace with the same managed identity, so there is no connection string anywhere. |
 
 ## Apply it
 
-Normally the deploy workflow does this. By hand:
+A preview is the deploy workflow's. dev or staging, by hand:
 
 ```bash
 az login                                   # for the image build and schema steps below
-terraform login                            # HCP Terraform
 
-export TF_CLOUD_ORGANIZATION=<org>
-export TF_CLOUD_PROJECT=<repository>
-export TF_WORKSPACE=<repository>-dev
-
-terraform init
+terraform init \
+  -backend-config="storage_account_name=<account>" -backend-config="container_name=<container>" \
+  -backend-config="key=<repository>/dev.tfstate" -backend-config="use_azuread_auth=true"
 terraform apply -var-file=envs/dev.tfvars
 ```
 
@@ -99,49 +96,33 @@ swa deploy src/ui/react/dist --deployment-token "$(terraform output -raw react_a
 
 ## Setting up the deploy workflow
 
-`.github/workflows/deploy.yml` needs an HCP Terraform organization, two Entra app registrations and a
-GitHub environment. Nothing else; this is the whole list. For environment `dev` of a repository
-`<owner>/<repo>`:
+The factory does all of this for its targets, so this is what it sets up rather than steps to follow.
+`deploy.yml` signs in to Azure as two identities:
 
-1. **HCP Terraform.** An organization, a team token for it, a project named `<repo>`, and a workspace
-   `<repo>-dev` in that project, execution mode remote. A variable set applied to the project:
-
-   | Key | Category | Value |
-   | --- | --- | --- |
-   | `TFC_AZURE_PROVIDER_AUTH` | env | `true` |
-   | `TFC_AZURE_RUN_CLIENT_ID` | env | the HCP app's client id (step 2) |
-   | `ARM_SUBSCRIPTION_ID`, `ARM_TENANT_ID` | env | the target subscription and its tenant |
-   | `deployer_object_id` | terraform | the GitHub app's service principal object id (step 3) |
-
-   One dynamic-credential configuration is enough; `providers.tf` reads it either way.
-2. **An Entra app for HCP.** Contributor and User Access Administrator on the subscription (Terraform
-   creates role assignments). Two federated credentials, issuer `https://app.terraform.io`, audience
-   `api://AzureADTokenExchange`, subjects
-   `organization:<org>:project:<repo>:workspace:<repo>-dev:run_phase:plan` and the same ending
-   `run_phase:apply`.
-3. **An Entra app for GitHub Actions.** Contributor on the subscription: it builds images, opens the
-   database firewall for the runner and reads the connection string, which `deployer_object_id`
+1. **The apply identity**, in the locked workflow only. Azure trusts it from that workflow file on that branch, called
+   from a repository of the same owner. It is Contributor on the subscription and may grant the roles the IaC grants.
+   The locked workflow's header lists the repository variables it reads. The owner is written into `uses:`, which GitHub
+   does not let be a variable, so anyone else changes those lines to a copy of the workflow of their own.
+2. **The build identity**, in the jobs that run the project's own code. Contributor on the subscription: it builds
+   images, opens the database firewall for the runner and reads the connection string, which `deployer_object_id`
    grants. One federated credential, issuer `https://token.actions.githubusercontent.com`, subject
-   `<sub_claim_prefix>:environment:dev` - read the prefix first (see below), because a new repository
-   presents an immutable one.
-4. **GitHub.** An environment `dev` with variables `AZURE_CLIENT_ID` (the GitHub app),
-   `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID`, and the secret `TF_API_TOKEN` (the HCP token). A
-   repository variable `TF_CLOUD_ORGANIZATION`.
-5. **The region.** Every environment defaults to `centralus`. `eastus2` refuses `Standard_B1ms`
-   Postgres on some subscriptions (`SkuNotAvailable`) even though `az postgres flexible-server
-   list-skus` lists it, and B1ms is the cheapest size there is. Before choosing another region, try
-   creating a B1ms server there once: the SKU list cannot tell you.
+   `<sub_claim_prefix>:environment:preview` - read the prefix first (see below), because a new repository presents an
+   immutable one. The GitHub environment `preview` has its `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and
+   `AZURE_SUBSCRIPTION_ID` as variables.
 
-Then run the workflow with `environment = dev`, and smoke-test through `<react_url>/api/...`. To tear
-down, queue a destroy run on the workspace. dev keeps the refusal described below, so the resource
-group is not deleted while Azure's `Failure Anomalies` alert rule is in it: delete that rule while the
-destroy runs, not only before it, because Azure can create it ten minutes or more after Application
+**The region.** Every environment defaults to `centralus`. `eastus2` refuses `Standard_B1ms` Postgres on some
+subscriptions (`SkuNotAvailable`) even though `az postgres flexible-server list-skus` lists it, and B1ms is the cheapest
+size there is. Before choosing another region, try creating a B1ms server there once: the SKU list cannot tell you.
+
+To take a preview down, run `destroy.yml` with the commit it was applied at. A hand-applied dev keeps the refusal
+described below, so its resource group is not deleted while Azure's `Failure Anomalies` alert rule is in it: delete that
+rule while the destroy runs, not only before it, because Azure can create it ten minutes or more after Application
 Insights.
 
 ## On the platform
 
-A `j<NNN>` preview runs on the factory's shared platform when the HCP variable set carries `platform`
-(the factory's `setup-platform.ps1` puts it there) and the preview is in the platform's region. It then
+A `j<NNN>` preview runs on the factory's shared platform when the repository's `TF_PLATFORM` variable is set
+(the factory sets it) and the preview is in the platform's region. It then
 creates no Container Apps environment, Log Analytics workspace, Key Vault or database server, which is
 most of what makes a preview slow. dev, staging and `use_platform = false` keep a full stack.
 
@@ -149,10 +130,10 @@ most of what makes a preview slow. dev, staging and `use_platform = false` keep 
   (`<name>-<env>-appdb-connection`), databases (`<name>_<env>_appdb`) and the SQLite share's environment
   storage.
 - The app's identity is granted its own secrets, one by one, and never the shared vault.
-- **Its Postgres login is not in Terraform.** HCP's runners sit outside Azure and the firewall keeps them
+- **Its Postgres login is not in Terraform.** The firewall keeps Terraform's runner
   out, so `deploy.yml` creates `preview_<name>_<env>` from the GitHub runner, which it has just let in.
   The password comes from the connection string Terraform wrote. It gets each database and an explicit
-  grant on its `public` schema, which on Azure belongs to `azure_pg_admin`, not the database's owner. A destroy runs in HCP and cannot drop the
+  grant on its `public` schema, which on Azure belongs to `azure_pg_admin`, not the database's owner. A destroy cannot drop the
   role, so each deploy drops the `preview_*` roles that own no database.
 
 ## Hosting on App Service F1
@@ -199,13 +180,6 @@ registry or Static Web App. It is free, and meant for one small app with light t
   2026-11-30 map `/alive` in Development only; there, a probe on it fails every revision.
   Scaffolds older than 2026-10-24 map `/health` in Development only, where a `/health` probe fails
   every revision and the dashboard blames the image.
-- **With more than one dynamic-credential configuration, HCP stops configuring the providers.** The
-  factory's variable set carries a tagged `EXTERNAL` configuration for the auth add-on, and that
-  puts every project in HCP's multiple-configuration mode, with or without the add-on. Each provider
-  must then say `use_oidc` and read its token and client id from `var.tfc_azure_dynamic_credentials`,
-  as `providers.tf` does for `azurerm` and `azapi`. Leave that out and azurerm falls back to the
-  Azure CLI, which HCP's runners do not have: `exec: "az": executable file not found in $PATH`.
-  Offline `terraform test` cannot catch this; only a real HCP run can.
 - **New GitHub repos present an immutable OIDC subject.** `azure/login` sends
   `repo:<owner>@<id>/<name>@<id>:environment:preview`, not `repo:<owner>/<name>:...`, and a
   federated credential for the plain form fails with `AADSTS700213`. Read the repo's format from

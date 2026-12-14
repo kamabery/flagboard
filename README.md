@@ -28,7 +28,8 @@ src/
 tests/
   flagboard.api.tests/        API, contract, auth, flags and table tests; no Docker needed
   flagboard.apphost.tests/    starts the real AppHost and reads its telemetry back
-.github/workflows/deploy.yml  dispatch-only deploy through HCP Terraform
+.github/workflows/deploy.yml  dispatch-only preview deploy, through the factory's locked workflow
+.github/workflows/destroy.yml dispatch-only preview teardown, the same way
 flagboard.slnx                the solution
 ```
 
@@ -87,9 +88,10 @@ ID** app registration per environment, with its own QA user `qa-<environment>@fl
 password is the `qa_password` Terraform output. Observability is **Application Insights** and **Log
 Analytics**. There is no production environment.
 
-`.github/workflows/deploy.yml` is dispatch-only. It needs the GitHub environment variables
-`AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` (OIDC), the secret `TF_API_TOKEN`,
-and the repository variable `TF_CLOUD_ORGANIZATION`.
+`.github/workflows/deploy.yml` and `destroy.yml` are dispatch-only, for `j<NNN>` previews. Terraform runs
+only in the factory's locked workflow they call, with its state in an Azure storage account; the factory sets
+the repository and `preview` environment variables they read. How, and how to apply dev by hand, is in
+`IaC/README.md`.
 
 ## Failure modes
 
