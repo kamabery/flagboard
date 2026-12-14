@@ -29,6 +29,12 @@ export type FlagState = components['schemas']['FlagState']
 /** A toggle's body: the value to write and the value the grid showed. */
 export type FlagToggle = components['schemas']['FlagToggle']
 
+/** One app's newest 50 flag changes, newest first, and whether there are more (GET /Apps/{name}/history, J-055). */
+export type AppHistory = components['schemas']['AppHistory']
+
+/** One audit row: the flag, the environment, its old and new value, who changed it and when. */
+export type AuditEntry = components['schemas']['AuditEntry']
+
 const API_BASE = '/api'
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -65,6 +71,11 @@ export function fetchRegisteredApps(signal?: AbortSignal): Promise<Array<Registe
 
 export function fetchAppFlags(name: string, signal?: AbortSignal): Promise<AppFlagGrid> {
   return getJson<AppFlagGrid>(`/Apps/${encodeURIComponent(name)}/flags`, signal)
+}
+
+/** The newest 50 changes to one app's flags (read-only; needs a signed-in caller when sign-in is on). */
+export function fetchAppHistory(name: string, signal?: AbortSignal): Promise<AppHistory> {
+  return getJson<AppHistory>(`/Apps/${encodeURIComponent(name)}/history`, signal)
 }
 
 /** The toggle was refused because the row changed since the grid loaded (409); `current` is its value now. */

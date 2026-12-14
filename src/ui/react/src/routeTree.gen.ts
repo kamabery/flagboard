@@ -13,6 +13,7 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppsRouteImport } from './routes/apps'
 import { Route as StyleguideRouteImport } from './routes/styleguide'
 import { Route as AppsNameRouteImport } from './routes/apps_.$name'
+import { Route as AppsNameHistoryRouteImport } from './routes/apps_.$name_.history'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -34,18 +35,25 @@ const AppsNameRoute = AppsNameRouteImport.update({
   path: '/apps/$name',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppsNameHistoryRoute = AppsNameHistoryRouteImport.update({
+  id: '/apps_/$name_/history',
+  path: '/apps/$name/history',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/apps': typeof AppsRoute
   '/styleguide': typeof StyleguideRoute
   '/apps/$name': typeof AppsNameRoute
+  '/apps/$name/history': typeof AppsNameHistoryRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/apps': typeof AppsRoute
   '/styleguide': typeof StyleguideRoute
   '/apps/$name': typeof AppsNameRoute
+  '/apps/$name/history': typeof AppsNameHistoryRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -53,13 +61,21 @@ export interface FileRoutesById {
   '/apps': typeof AppsRoute
   '/styleguide': typeof StyleguideRoute
   '/apps_/$name': typeof AppsNameRoute
+  '/apps_/$name_/history': typeof AppsNameHistoryRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/apps' | '/styleguide' | '/apps/$name'
+  fullPaths:
+    '/' | '/apps' | '/styleguide' | '/apps/$name' | '/apps/$name/history'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/apps' | '/styleguide' | '/apps/$name'
-  id: '__root__' | '/' | '/apps' | '/styleguide' | '/apps_/$name'
+  to: '/' | '/apps' | '/styleguide' | '/apps/$name' | '/apps/$name/history'
+  id:
+    | '__root__'
+    | '/'
+    | '/apps'
+    | '/styleguide'
+    | '/apps_/$name'
+    | '/apps_/$name_/history'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -67,6 +83,7 @@ export interface RootRouteChildren {
   AppsRoute: typeof AppsRoute
   StyleguideRoute: typeof StyleguideRoute
   AppsNameRoute: typeof AppsNameRoute
+  AppsNameHistoryRoute: typeof AppsNameHistoryRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -99,6 +116,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppsNameRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/apps_/$name_/history': {
+      id: '/apps_/$name_/history'
+      path: '/apps/$name/history'
+      fullPath: '/apps/$name/history'
+      preLoaderRoute: typeof AppsNameHistoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
@@ -107,6 +131,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppsRoute: AppsRoute,
   StyleguideRoute: StyleguideRoute,
   AppsNameRoute: AppsNameRoute,
+  AppsNameHistoryRoute: AppsNameHistoryRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

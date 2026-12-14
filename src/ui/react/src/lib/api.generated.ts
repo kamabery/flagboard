@@ -72,6 +72,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/Apps/{name}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One app's newest 50 flag changes, newest first, read-only */
+        get: operations["GetAppHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/Flags": {
         parameters: {
             query?: never;
@@ -251,6 +268,20 @@ export interface components {
             canToggle: boolean;
             environments: string[];
             flags: components["schemas"]["AppFlag"][];
+        };
+        AppHistory: {
+            app: string;
+            entries: components["schemas"]["AuditEntry"][];
+            more: boolean;
+        };
+        AuditEntry: {
+            environment: string;
+            flag: string;
+            newValue: boolean;
+            oldValue: boolean;
+            /** Format: date-time */
+            when: string;
+            who: string;
         };
         AuthConfig: {
             authority: null | string;
@@ -533,6 +564,59 @@ export interface operations {
                     "application/json": components["schemas"]["FlagState"];
                     "text/json": components["schemas"]["FlagState"];
                     "text/plain": components["schemas"]["FlagState"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetAppHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppHistory"];
+                    "text/json": components["schemas"]["AppHistory"];
+                    "text/plain": components["schemas"]["AppHistory"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProblemDetails"];
+                    "text/json": components["schemas"]["ProblemDetails"];
+                    "text/plain": components["schemas"]["ProblemDetails"];
                 };
             };
             /** @description Service Unavailable */

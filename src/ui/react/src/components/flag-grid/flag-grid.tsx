@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useBooleanFlagValue } from '@openfeature/react-sdk'
+import { Link } from '@tanstack/react-router'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
@@ -135,7 +136,20 @@ export function FlagGridPage({
             <BreadcrumbItem current>{name}</BreadcrumbItem>
           </Breadcrumb>
         )}
-        <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
+          {/* J-055: the app's change history. Only with the route's `list`: a bare render has no router to link with. */}
+          {list && (
+            <Link
+              to="/apps/$name/history"
+              params={{ name }}
+              search={list}
+              className="rounded-control text-sm font-medium text-brand underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              History
+            </Link>
+          )}
+        </div>
         <p className="mt-1 text-sm text-content-muted">
           {canToggle ? 'Flags by environment' : 'Flags by environment, read-only'}
         </p>
@@ -289,5 +303,10 @@ function Cell({
     )
   }
 
+  return <OnOffBadge enabled={enabled} />
+}
+
+/** A flag value as the grid reads it: On (success) or Off (neutral), in words. The history's Old and New use it too. */
+export function OnOffBadge({ enabled }: { enabled: boolean }) {
   return enabled ? <Badge intent="success">On</Badge> : <Badge intent="neutral">Off</Badge>
 }
