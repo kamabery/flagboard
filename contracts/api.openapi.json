@@ -86,6 +86,60 @@
         ],
         "type": "object"
       },
+      "AppHistory": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            },
+            "type": "array"
+          },
+          "more": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "app",
+          "entries",
+          "more"
+        ],
+        "type": "object"
+      },
+      "AuditEntry": {
+        "properties": {
+          "environment": {
+            "type": "string"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "newValue": {
+            "type": "boolean"
+          },
+          "oldValue": {
+            "type": "boolean"
+          },
+          "when": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "who": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "flag",
+          "environment",
+          "oldValue",
+          "newValue",
+          "who",
+          "when"
+        ],
+        "type": "object"
+      },
       "AuthConfig": {
         "properties": {
           "authority": {
@@ -720,6 +774,87 @@
         ]
       }
     },
+    "/Apps/{name}/history": {
+      "get": {
+        "operationId": "GetAppHistory",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppHistory"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppHistory"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppHistory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "503": {
+            "content": {
+              "application/problem\u002Bjson": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "summary": "One app\u0027s newest 50 flag changes, newest first, read-only",
+        "tags": [
+          "AppHistory"
+        ]
+      }
+    },
     "/Flags": {
       "get": {
         "operationId": "GetFlags",
@@ -1211,6 +1346,9 @@
   "tags": [
     {
       "name": "AppFlags"
+    },
+    {
+      "name": "AppHistory"
     },
     {
       "name": "Apps"
