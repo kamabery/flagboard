@@ -31,7 +31,7 @@ flags_table = {
   name               = "flagboard"
 }
 
-# Only Kurt toggles (F14, F16): his object id in the External tenant. No QA user in prod.
+# Only Kurt toggles (F14, F16): kurt.a.mabery@outlook.com, a local account in the External tenant. No QA user role in prod.
 auth_app_roles = {
-  FlagAdmin = { description = "Toggles flags.", members = ["KURT_OBJECT_ID"], qa_user = false }
+  FlagAdmin = { description = "Toggles flags.", members = ["a59bb94e-227f-4d83-b001-d6dcb688d2a4"], qa_user = false }
 }
