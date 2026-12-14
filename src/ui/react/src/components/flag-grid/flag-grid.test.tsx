@@ -356,6 +356,42 @@ describe('toggling a flag (J-053, behind flag-toggle)', () => {
   })
 })
 
+// J-055: the History link, through the real /apps/<name> route.
+
+describe('the History link on the flag grid (J-055)', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        new Response(
+          JSON.stringify(String(url).includes('/history') ? { app: 'shop', entries: [], more: false } : grid),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('AC7: a "History" link near the heading leads to /apps/<name>/history, in the client', async () => {
+    const router = await renderRoute('/apps/shop', true, { 'flag-grid': true })
+
+    const heading = await screen.findByRole('heading', { level: 1, name: 'shop' }, { timeout: 5000 })
+    const link = screen.getByRole('link', { name: 'History' })
+    expect(link.getAttribute('href')).toBe('/apps/shop/history')
+    // Near the heading: in the same header block, before the grid.
+    expect(heading.parentElement!.parentElement!.contains(link)).toBe(true)
+    expect(link.compareDocumentPosition(await screen.findByRole('table')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    expect(fireEvent.click(link)).toBe(false)
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps/shop/history'))
+    expect(await screen.findByText('No changes yet', undefined, { timeout: 5000 })).toBeTruthy()
+  })
+})
+
 // J-054: the breadcrumb back to the list, through the real /apps/<name> route.
 
 describe('the breadcrumb on the flag grid (J-054)', () => {
