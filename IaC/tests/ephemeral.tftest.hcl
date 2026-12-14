@@ -138,6 +138,27 @@ run "production_is_refused" {
   expect_failures = [terraform_data.no_production]
 }
 
+# A hand-applied production opts in (envs/prod.tfvars, production = true); the workflow never passes it.
+run "production_that_opts_in_plans" {
+  command = plan
+
+  variables {
+    environment = "prod"
+    production  = true
+  }
+}
+
+run "production_opt_in_is_only_for_prod" {
+  command = plan
+
+  variables {
+    environment = "dev"
+    production  = true
+  }
+
+  expect_failures = [terraform_data.no_production]
+}
+
 # The workflow's schema step reads the connection string as the GitHub Actions identity, whose
 # subscription Contributor role does not reach a vault's data plane (canary-4: ForbiddenByRbac).
 run "deployer_reads_the_secrets" {

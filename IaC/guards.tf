@@ -4,12 +4,25 @@
 # a guard existed gets it without anyone editing its own variables.tf. That is why these are
 # preconditions here rather than validations on the variables themselves.
 
-# Production is out of scope: environments are dev, staging and j<NNN> previews.
+# Production is out of scope unless a human opts in: environments are dev, staging and j<NNN> previews. A project
+# that does run production applies it by hand from envs/prod.tfvars, which says environment = "prod" and
+# production = true. The workflow (j<NNN> only) and the factory never pass it. Declared here, not in variables.tf,
+# so `infra adopt` brings the variable and its guard together.
+variable "production" {
+  description = "True only in a hand-applied envs/prod.tfvars: lets environment = \"prod\" plan. Nothing automated sets it."
+  type        = bool
+  default     = false
+}
+
 resource "terraform_data" "no_production" {
   lifecycle {
     precondition {
-      condition     = !contains(["prod", "production", "prd"], var.environment)
-      error_message = "Production is not deployed from here."
+      condition     = var.production || !contains(["prod", "production", "prd"], var.environment)
+      error_message = "Production is not deployed from here: only a hand-applied envs/prod.tfvars with production = true plans it."
+    }
+    precondition {
+      condition     = !var.production || var.environment == "prod"
+      error_message = "production = true is only for environment = \"prod\"."
     }
   }
 }
