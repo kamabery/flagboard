@@ -3,9 +3,10 @@ import { InMemoryProvider, OpenFeature } from '@openfeature/web-sdk'
 import { OpenFeatureProvider } from '@openfeature/react-sdk'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FlagChangedError, type AppFlagGrid, type FlagState, type FlagToggle } from '@/lib/api'
 import { authStore } from '@/lib/auth'
+import { renderRoute } from '@/components/registered-apps/render-route'
 import { FlagGrid, FlagGridPage } from './flag-grid'
 
 const grid: AppFlagGrid = {
@@ -352,5 +353,70 @@ describe('toggling a flag (J-053, behind flag-toggle)', () => {
     await waitFor(() => expect(load).toHaveBeenCalledTimes(2))
     await waitFor(() => expect(switchOf('checkout', 'dev').checked).toBe(true))
     expect(toggle).toHaveBeenCalledTimes(1)
+  })
+})
+
+// J-054: the breadcrumb back to the list, through the real /apps/<name> route.
+
+describe('the breadcrumb on the flag grid (J-054)', () => {
+  beforeEach(() => {
+    // The grid's read answers `grid`; the list's (after the crumb is clicked) answers no apps.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        new Response(JSON.stringify(String(url).includes('/flags') ? grid : []), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  // /apps/<name> is code-split: its chunk can take a moment to load cold.
+  const findCrumbs = () => screen.findByRole('navigation', { name: 'Breadcrumb' }, { timeout: 5000 })
+
+  it('AC10: a Breadcrumb above the heading reads Apps / <name>; Apps links to the list, the name is the current crumb', async () => {
+    await renderRoute('/apps/shop', true, { 'flag-grid': true })
+
+    const crumbs = await findCrumbs()
+    const heading = screen.getByRole('heading', { level: 1, name: 'shop' })
+    expect(crumbs.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+    const items = within(crumbs).getAllByRole('listitem')
+    expect(items.map((item) => item.textContent)).toEqual(['Apps/', 'shop'])
+
+    const apps = within(crumbs).getByRole('link', { name: 'Apps' })
+    expect(apps.getAttribute('href')).toBe('/apps')
+
+    const current = within(crumbs).getByText('shop')
+    expect(current.getAttribute('aria-current')).toBe('page')
+    expect(current.closest('a')).toBeNull()
+    expect(within(crumbs).getAllByRole('link')).toHaveLength(1)
+  })
+
+  it("AC10: arriving from /apps?q=flag&page=2, the Apps crumb returns to that filter and page", async () => {
+    await renderRoute('/apps/shop?q=flag&page=2', true, { 'flag-grid': true })
+
+    const crumbs = await findCrumbs()
+    expect(within(crumbs).getByRole('link', { name: 'Apps' }).getAttribute('href')).toBe('/apps?q=flag&page=2')
+  })
+
+  it('AC12: the Apps crumb navigates in the client, landing on /apps with the same search', async () => {
+    const router = await renderRoute('/apps/shop?q=flag&page=2', true, { 'flag-grid': true })
+
+    const crumbs = await findCrumbs()
+    const apps = within(crumbs).getByRole('link', { name: 'Apps' })
+
+    // A router link cancels the browser's own navigation (fireEvent returns false); a plain <a href> would not.
+    expect(fireEvent.click(apps)).toBe(false)
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps'))
+    expect(router.state.location.search).toEqual({ q: 'flag', page: 2 })
+    // The /apps route is code-split: its chunk can take a moment to load cold.
+    expect(await screen.findByText('Registered in the flag store', undefined, { timeout: 5000 })).toBeTruthy()
   })
 })

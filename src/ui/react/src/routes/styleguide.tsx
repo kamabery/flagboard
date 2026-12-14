@@ -4,7 +4,7 @@ import { Link, createFileRoute, notFound } from '@tanstack/react-router'
 import { Group, Row, Section, Swatch, SwatchGrid } from '@/components/styleguide/parts'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Breadcrumb, BreadcrumbItem } from '@/components/ui/breadcrumb'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLinkItem } from '@/components/ui/breadcrumb'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { ConfirmDialog, Dialog } from '@/components/ui/dialog'
@@ -628,13 +628,21 @@ function BreadcrumbSection() {
       title="Breadcrumb"
       intent="Where this screen sits in a hierarchy, and a way back up it. Not a history trail."
       a11y="The nav landmark is labelled Breadcrumb, and the last crumb is text with aria-current=page rather than a link to where you already are."
-      code={'<Breadcrumb>\n  <BreadcrumbItem href="/">Home</BreadcrumbItem>\n  <BreadcrumbItem current>Ada Lovelace</BreadcrumbItem>\n</Breadcrumb>'}
+      code={'<Breadcrumb>\n  <BreadcrumbItem href="/">Home</BreadcrumbItem>\n  <BreadcrumbItem current>Ada Lovelace</BreadcrumbItem>\n</Breadcrumb>\n\n// A crumb inside this app: a router link, no page reload.\n<Breadcrumb>\n  <BreadcrumbLinkItem to="/apps" search={{ q: \'flag\' }}>Apps</BreadcrumbLinkItem>\n  <BreadcrumbItem current>flagboard</BreadcrumbItem>\n</Breadcrumb>'}
     >
       <Row label="Default">
         <Breadcrumb>
           <BreadcrumbItem href="/">Home</BreadcrumbItem>
           <BreadcrumbItem href="/apps">Customers</BreadcrumbItem>
           <BreadcrumbItem current>Ada Lovelace</BreadcrumbItem>
+        </Breadcrumb>
+      </Row>
+      <Row label="Router link">
+        <Breadcrumb>
+          <BreadcrumbLinkItem to="/apps" search={{ q: 'flag' }}>
+            Apps
+          </BreadcrumbLinkItem>
+          <BreadcrumbItem current>flagboard</BreadcrumbItem>
         </Breadcrumb>
       </Row>
     </Section>

@@ -94,18 +94,15 @@ function RootLayout() {
       <div className="min-h-dvh">
         <header className="border-b border-border-subtle bg-surface-raised">
           <div className="mx-auto flex max-w-4xl items-center gap-1 px-6 py-3">
-            <span className="mr-4 font-semibold">flagboard</span>
+            {/* Plain text, not a link (J-054): the way back to the list is the grid's breadcrumb. */}
+            <span className="mr-4 font-semibold">Flag Management</span>
 
-            <NavBar>
-              <NavItem to="/" exact>
-                Home
-              </NavItem>
-              <NavItem to="/apps">Apps</NavItem>
-              {/* The style guide is a local tool: dev builds only. */}
-              {import.meta.env.DEV && (
+            {/* The style guide is a local tool: dev builds only. Without it the menu is empty, so there is none. */}
+            {import.meta.env.DEV && (
+              <NavBar>
                 <NavItem to="/styleguide">Style guide</NavItem>
-              )}
-            </NavBar>
+              </NavBar>
+            )}
 
             <div className="ml-auto flex items-center gap-3">
               <AuthControl />

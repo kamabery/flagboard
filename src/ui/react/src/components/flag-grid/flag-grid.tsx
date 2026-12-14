@@ -3,6 +3,8 @@ import { useBooleanFlagValue } from '@openfeature/react-sdk'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Alert } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLinkItem } from '@/components/ui/breadcrumb'
+import type { AppsSearch } from '@/components/registered-apps/apps-search'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/dialog'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -42,10 +44,16 @@ const cellId = (key: string, environment: string) => `${key}\u0000${environment}
  */
 export function FlagGridPage({
   name,
+  list,
   load = fetchAppFlags,
   toggle = toggleAppFlag,
 }: {
   name: string
+  /**
+   * The apps list's filter and page this grid was opened from (J-054). Given (the `/apps/<name>` route always gives
+   * it), a breadcrumb "Apps / <name>" above the heading leads back to that list; a bare render has no router and none.
+   */
+  list?: AppsSearch
   load?: Load
   toggle?: Toggle
 }) {
@@ -119,6 +127,14 @@ export function FlagGridPage({
   return (
     <div className="space-y-6">
       <div>
+        {list && (
+          <Breadcrumb className="mb-2">
+            <BreadcrumbLinkItem to="/apps" search={list}>
+              Apps
+            </BreadcrumbLinkItem>
+            <BreadcrumbItem current>{name}</BreadcrumbItem>
+          </Breadcrumb>
+        )}
         <h1 className="text-3xl font-semibold tracking-tight">{name}</h1>
         <p className="mt-1 text-sm text-content-muted">
           {canToggle ? 'Flags by environment' : 'Flags by environment, read-only'}
